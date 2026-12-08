@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="cards c4">
+  <div class="card"><div class="label">Total royalti</div><div class="metric" id="rTotal">–</div><div class="hint" id="rCount">–</div></div>
+  <div class="card"><div class="label">Belum diajukan</div><div class="metric warn" id="rPending">–</div><div class="hint" id="rPendingN">–</div></div>
+  <div class="card"><div class="label">Diajukan / diproses</div><div class="metric" id="rSubmitted">–</div><div class="hint" id="rSubmittedN">–</div></div>
+  <div class="card"><div class="label">Sudah dibayar</div><div class="metric ok" id="rPaid">–</div><div class="hint" id="rPaidN">–</div></div>
+</div>
+
+<div class="panel">
+  <div class="panelhead"><h2>Perhitungan royalti</h2>
+    <div class="actions">
+      <button class="btn" id="btnRecap">{{ 'Terima rekap CRM (mock)' if mock_mode else 'Input rekap pemutaran' }}</button>
+      {% if role == 'manager' %}<button class="btn primary" id="btnSubmitAll">Ajukan semua ke Keuangan</button>{% endif %}
+    </div>
+  </div>
+  <div class="toolbar">
+    <select id="fPeriod"><option value="">Semua periode</option></select>
+    <select id="fSupplier"><option value="">Semua pemasok</option></select>
+    <select id="fStatus"><option value="">Semua status</option><option value="belum diajukan">Belum diajukan</option>
+      <option value="gagal kirim">Gagal kirim</option><option value="diajukan">Diajukan</option><option value="diproses">Diproses</option>
+      <option value="dibayar">Dibayar</option><option value="ditolak">Ditolak</option></select>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>ID</th><th>Periode</th><th>Pemasok</th><th>Lagu</th><th>Negara</th><th class="num">Jumlah putar</th>
+      <th class="num">Tarif</th><th class="num">Total royalti</th><th>Status pembayaran</th><th>Aksi</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="10" class="empty">Memuat…</td></tr></tbody>
+  </table></div>
+  <div class="notice">Rumus: <b>Royalti = Jumlah Pemutaran × Tarif Royalti per Pemutaran</b>. Tarif diambil dari kontrak lisensi
+    yang berlaku untuk lagu, pemasok, dan negara pada periode pemutaran. Contoh: 10.000 × Rp50 = Rp500.000.
+    {% if mock_mode %}<br>Mode mock aktif: tombol <b>Simulasi bayar</b> membuat mock Keuangan memanggil
+    <span class="mono">PUT /v1/royalti/{id}/status</span> ke SCM seperti sistem Keuangan sungguhan.{% endif %}</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/royalties.js') }}"></script>{% endblock %}

@@ -1,0 +1,256 @@
+"""
+routes/mock.py — MOCK API CRM, HRM, dan Keuangan untuk pengujian sebelum server
+kelompok lain tersedia. Aktif hanya jika MOCK_MODE=true.
+
+Mock ini BUKAN integrasi sungguhan. Ganti KEUANGAN_BASE_URL / HRM_BASE_URL /
+CRM_BASE_URL di .env dengan URL Ngrok kelompok lain saat integrasi nyata.
+
+Endpoint mock:
+  GET  /mock/crm/health
+  POST /mock/crm/kirim-rekap                 -> mock CRM mengirim rekap ke SCM (HTTP sungguhan ke /v1/pemutaran/rekap)
+  GET  /mock/crm/v1/permintaan-lisensi       -> data permintaan lisensi dari pengguna (contoh)
+  GET  /mock/hrm/health
+  GET  /mock/hrm/v1/pegawai?divisi=SCM       -> daftar pegawai SCM (EMP-003 berstatus cuti)
+  POST /mock/hrm/v1/cuti                     -> menerima pengajuan cuti (status awal 'diajukan')
+  GET  /mock/hrm/v1/cuti?id_pegawai=...      -> riwayat cuti
+  POST /mock/hrm/cuti/<id>/putuskan?status=disetujui|ditolak  -> simulasi keputusan HRM
+  GET  /mock/keuangan/health
+  POST /mock/keuangan/v1/royalti             -> menerima tagihan royalti dari SCM
+  GET  /mock/keuangan/v1/royalti             -> daftar tagihan royalti yang diterima
+  POST /mock/keuangan/bayar/<id>             -> membayar royalti & memanggil PUT /v1/royalti/<id>/status di SCM
+  POST /mock/keuangan/v1/pembelian-lisensi   -> menerima tagihan pembelian lisensi dari SCM
+  GET  /mock/keuangan/v1/pembelian-lisensi   -> daftar tagihan pembelian lisensi yang diterima
+  POST /mock/keuangan/bayar-lisensi/<id>     -> membayar & memanggil PUT /v1/pembelian-lisensi/<id>/status di SCM
+  GET  /mock/keuangan/v1/gaji?id_pegawai=... -> slip gaji 3 periode terakhir
+  POST /mock/<hrm|keuangan>/fail?on=1|0      -> mode gagal (semua endpoint mock sistem tsb membalas 503)
+"""
+import time
+import uuid
+from datetime import date, timedelta
+
+import requests
+from flask import Blueprint, current_app, request
+
+from routes.common import err, login_or_token_required, ok
+
+bp = Blueprint("mock", __name__, url_prefix="/mock")
+
+# Penyimpanan sementara di memori (hilang saat server restart) — cukup untuk simulasi
+_STORE = {"cuti": [], "keuangan": {}, "keuangan_lisensi": {}}
+
+# Pegawai divisi SCM di mock HRM. EMP-003 sedang cuti; EMP-004 belum punya akun SCM.
+_EMPLOYEES = [
+    {"id_pegawai": "EMP-001", "nama": "Andi Wijaya", "jabatan": "Manager", "divisi": "SCM", "status": "aktif"},
+    {"id_pegawai": "EMP-002", "nama": "Sinta Maharani", "jabatan": "Pegawai", "divisi": "SCM", "status": "aktif"},
+    {"id_pegawai": "EMP-003", "nama": "Budi Santoso", "jabatan": "Pegawai", "divisi": "SCM", "status": "cuti"},
+    {"id_pegawai": "EMP-004", "nama": "Dewi Lestari", "jabatan": "Pegawai", "divisi": "SCM", "status": "aktif"},
+]
+
+
+def _down(system):
+    return err(f"Mock {system.upper() if system == 'hrm' else system.capitalize()} sedang dalam mode gagal "
+               "(simulasi server down)", 503)
+
+# Mode gagal untuk menguji mekanisme kirim ulang: POST /mock/<sistem>/fail?on=1
+_FAIL = {"hrm": False, "keuangan": False}
+
+
+def _scm(method, path, json_body, system):
+    cfg = current_app.config
+    url = cfg["SCM_INTERNAL_URL"].rstrip("/") + path
+    headers = {"Authorization": f"Bearer {cfg['SCM_API_TOKEN']}", "X-Client-System": system,
+               "Content-Type": "application/json"}
+    r = requests.request(method, url, json=json_body, headers=headers, timeout=cfg["HTTP_TIMEOUT"])
+    try:
+        return r.status_code, r.json()
+    except ValueError:
+        return r.status_code, {"raw": r.text[:300]}
+
+
+@bp.get("/<system>/health")
+def health(system):
+    if system not in ("crm", "hrm", "keuangan"):
+        return err("Sistem mock tidak dikenal", 404)
+    return ok({"sistem": f"MOCK {system.upper()}", "mode": "mock"}, "Mock server aktif")
+
+
+@bp.post("/<system>/fail")
+@login_or_token_required
+def toggle_fail(system):
+    if system not in _FAIL:
+        return err("Hanya untuk hrm atau keuangan", 404)
+    _FAIL[system] = request.args.get("on", "1") in ("1", "true")
+    return ok({"sistem": system, "mode_gagal": _FAIL[system]},
+              f"Mock {system} {'akan MENOLAK' if _FAIL[system] else 'kembali MENERIMA'} request")
+
+
+# ----------------------------------------------------------------- CRM
+@bp.post("/crm/kirim-rekap")
+@login_or_token_required
+def crm_send_recap():
+    body = request.get_json(silent=True) or {}
+    payload = {
+        "id_rekap": body.get("id_rekap") or f"CRM-{uuid.uuid4().hex[:8].upper()}",
+        "periode": body.get("periode"),
+        "items": body.get("items") or [],
+    }
+    try:
+        code, resp = _scm("POST", "/v1/pemutaran/rekap", payload, "CRM")
+    except requests.RequestException as e:
+        return err(f"Mock CRM gagal menghubungi SCM: {e.__class__.__name__}", 502)
+    return ok({"http_status_dari_scm": code, "respons_scm": resp, "payload_terkirim": payload},
+              resp.get("pesan", "Rekap dikirim"), 200 if code < 400 else 207) if code < 500 else \
+        err("SCM mengembalikan error", 502, resp)
+
+
+@bp.get("/crm/v1/permintaan-lisensi")
+def crm_demand():
+    data = [
+        {"judul": "Cahaya Timur", "artis": "Bima Sakti", "jumlah_permintaan": 1840, "negara": "ID"},
+        {"judul": "Biru Samudra", "artis": "Dewa Laut", "jumlah_permintaan": 1215, "negara": "ID"},
+        {"judul": "Lagu Rantau", "artis": "Ombak Selatan", "jumlah_permintaan": 960, "negara": "MY"},
+        {"judul": "Gema Gunung", "artis": "Rinjani Folk", "jumlah_permintaan": 720, "negara": "SG"},
+        {"judul": "Pagi di Ubud", "artis": "Kirana Trio", "jumlah_permintaan": 455, "negara": "ID"},
+    ]
+    return ok(data, total=len(data))
+
+
+# ----------------------------------------------------------------- HRM
+@bp.get("/hrm/v1/pegawai")
+def hrm_employees():
+    if _FAIL["hrm"]:
+        return _down("hrm")
+    div = (request.args.get("divisi") or "").strip().upper()
+    data = [e for e in _EMPLOYEES if not div or e["divisi"].upper() == div]
+    return ok(data, total=len(data))
+
+
+@bp.post("/hrm/v1/cuti")
+def hrm_leave_create():
+    if _FAIL["hrm"]:
+        return _down("hrm")
+    data = request.get_json(silent=True)
+    required = ("id_pegawai", "jenis_cuti", "tanggal_mulai", "tanggal_selesai")
+    if not isinstance(data, dict) or any(not data.get(k) for k in required):
+        return err("Payload cuti tidak valid: " + ", ".join(required) + " wajib", 422)
+    if not any(e["id_pegawai"] == data["id_pegawai"] for e in _EMPLOYEES):
+        return err(f"Pegawai {data['id_pegawai']} tidak terdaftar di HRM", 404)
+    leave_id = f"CUTI-{len(_STORE['cuti']) + 1:04d}"
+    rec = {"id_cuti": leave_id, "id_pegawai": data["id_pegawai"], "jenis_cuti": data["jenis_cuti"],
+           "tanggal_mulai": data["tanggal_mulai"], "tanggal_selesai": data["tanggal_selesai"],
+           "alasan": data.get("alasan", ""), "status": "diajukan",
+           "diajukan_pada": time.strftime("%Y-%m-%d %H:%M:%S")}
+    _STORE["cuti"].append(rec)
+    return ok({"id_cuti": leave_id, "status": "diajukan"}, "Pengajuan cuti diterima HRM (mock)", 201)
+
+
+@bp.get("/hrm/v1/cuti")
+def hrm_leave_list():
+    if _FAIL["hrm"]:
+        return _down("hrm")
+    emp = (request.args.get("id_pegawai") or "").strip()
+    data = [c for c in _STORE["cuti"] if not emp or c["id_pegawai"] == emp]
+    return ok(data, total=len(data))
+
+
+@bp.post("/hrm/cuti/<leave_id>/putuskan")
+@login_or_token_required
+def hrm_leave_decide(leave_id):
+    status = (request.args.get("status") or (request.get_json(silent=True) or {}).get("status") or "").lower()
+    if status not in ("disetujui", "ditolak"):
+        return err("Parameter status wajib 'disetujui' atau 'ditolak'", 422)
+    rec = next((c for c in _STORE["cuti"] if c["id_cuti"] == leave_id), None)
+    if not rec:
+        return err(f"Cuti {leave_id} tidak ditemukan di mock HRM", 404)
+    rec["status"] = status
+    return ok(rec, f"Mock HRM: cuti {leave_id} -> {status}")
+
+
+# ----------------------------------------------------------------- Keuangan
+@bp.post("/keuangan/v1/royalti")
+def fin_receive():
+    if _FAIL["keuangan"]:
+        return _down("keuangan")
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data.get("id_royalti") or not data.get("total_royalti"):
+        return err("Payload tidak valid: id_royalti dan total_royalti wajib", 422)
+    inv = f"FIN-{len(_STORE['keuangan']) + 1:04d}"
+    _STORE["keuangan"][data["id_royalti"]] = {"id_tagihan": inv, "status": "diterima", **data}
+    return ok({"id_tagihan": inv, "status": "diterima", "id_royalti": data["id_royalti"]},
+              "Tagihan royalti diterima Keuangan (mock)", 201)
+
+
+@bp.get("/keuangan/v1/royalti")
+def fin_list():
+    return ok(list(_STORE["keuangan"].values()), total=len(_STORE["keuangan"]))
+
+
+@bp.post("/keuangan/bayar/<rid>")
+@login_or_token_required
+def fin_pay(rid):
+    body = request.get_json(silent=True) or {}
+    status = body.get("status", "dibayar")
+    payload = {"status": status, "referensi_pembayaran": f"PAY-{uuid.uuid4().hex[:8].upper()}",
+               "catatan": "Simulasi oleh mock Keuangan"}
+    try:
+        code, resp = _scm("PUT", f"/v1/royalti/{rid}/status", payload, "Keuangan")
+    except requests.RequestException as e:
+        return err(f"Mock Keuangan gagal menghubungi SCM: {e.__class__.__name__}", 502)
+    if code >= 400:
+        return err(resp.get("pesan", "SCM menolak pembaruan status"), code, resp)
+    return ok(resp.get("data"), f"Mock Keuangan: status royalti {rid} -> {status}")
+
+
+@bp.post("/keuangan/v1/pembelian-lisensi")
+def fin_license_receive():
+    if _FAIL["keuangan"]:
+        return _down("keuangan")
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data.get("id_pembelian") or not data.get("nominal"):
+        return err("Payload tidak valid: id_pembelian dan nominal wajib", 422)
+    inv = f"FIN-LIC-{len(_STORE['keuangan_lisensi']) + 1:04d}"
+    _STORE["keuangan_lisensi"][data["id_pembelian"]] = {"id_tagihan": inv, "status": "diterima", **data}
+    return ok({"id_tagihan": inv, "status": "diterima", "id_pembelian": data["id_pembelian"]},
+              "Tagihan pembelian lisensi diterima Keuangan (mock)", 201)
+
+
+@bp.get("/keuangan/v1/pembelian-lisensi")
+def fin_license_list():
+    return ok(list(_STORE["keuangan_lisensi"].values()), total=len(_STORE["keuangan_lisensi"]))
+
+
+@bp.post("/keuangan/bayar-lisensi/<pid>")
+@login_or_token_required
+def fin_license_pay(pid):
+    body = request.get_json(silent=True) or {}
+    status = body.get("status", "dibayar")
+    payload = {"status": status, "referensi_pembayaran": f"PAY-{uuid.uuid4().hex[:8].upper()}",
+               "catatan": "Simulasi oleh mock Keuangan"}
+    try:
+        code, resp = _scm("PUT", f"/v1/pembelian-lisensi/{pid}/status", payload, "Keuangan")
+    except requests.RequestException as e:
+        return err(f"Mock Keuangan gagal menghubungi SCM: {e.__class__.__name__}", 502)
+    if code >= 400:
+        return err(resp.get("pesan", "SCM menolak pembaruan status"), code, resp)
+    return ok(resp.get("data"), f"Mock Keuangan: status pembelian lisensi {pid} -> {status}")
+
+
+@bp.get("/keuangan/v1/gaji")
+def fin_payroll():
+    if _FAIL["keuangan"]:
+        return _down("keuangan")
+    emp = (request.args.get("id_pegawai") or "").strip()
+    if not emp:
+        return err("Parameter id_pegawai wajib", 422)
+    if not any(e["id_pegawai"] == emp for e in _EMPLOYEES):
+        return err(f"Pegawai {emp} tidak ditemukan", 404)
+    manager = emp == "EMP-001"
+    base, allow, cut = (15000000, 3500000, 850000) if manager else (8000000, 1500000, 420000)
+    first = date.today().replace(day=1)
+    data = []
+    for i in range(3):  # 3 periode terakhir (bulan berjalan dikecualikan)
+        first = (first - timedelta(days=1)).replace(day=1)
+        data.append({"periode": first.strftime("%Y-%m"), "gaji_pokok": base, "tunjangan": allow + i * 50000,
+                     "potongan": cut, "total": base + allow + i * 50000 - cut,
+                     "status_bayar": "dibayar"})
+    return ok(data, total=len(data), id_pegawai=emp)

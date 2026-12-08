@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ title }} — SCM Spotify</title>
+<link rel="icon" href="{{ url_for('static', filename='assets/favicon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+  <div class="brand">SCM <span>/</span> Spotify</div>
+  <div class="subbrand">CONTENT &amp; LICENSE MANAGEMENT</div>
+  <div class="navlabel">Menu utama</div>
+  <nav>
+    <a href="/" class="{{ 'active' if page=='dashboard' }}"><span class="navicon">▦</span> Dashboard</a>
+    <a href="/suppliers" class="{{ 'active' if page=='suppliers' }}"><span class="navicon">♧</span> Pemasok</a>
+    <a href="/catalog" class="{{ 'active' if page=='catalog' }}"><span class="navicon">♫</span> Katalog lagu</a>
+    <a href="/contracts" class="{{ 'active' if page=='contracts' }}"><span class="navicon">▤</span> Kontrak lisensi {% if role == 'manager' %}<b class="badge" id="navBadge" hidden></b>{% endif %}</a>
+    <a href="/negotiations" class="{{ 'active' if page=='negotiations' }}"><span class="navicon">⇄</span> {{ 'Negosiasi' if role == 'manager' else 'Tugas negosiasi' }} <b class="badge" id="navNegBadge" hidden></b></a>
+    <a href="/royalties" class="{{ 'active' if page=='royalties' }}"><span class="navicon">◈</span> Royalti</a>
+    <a href="/purchases" class="{{ 'active' if page=='purchases' }}"><span class="navicon">◇</span> Pembelian lisensi</a>
+    <a href="/logs" class="{{ 'active' if page=='logs' }}"><span class="navicon">⌁</span> Log API</a>
+  </nav>
+  <div class="navlabel">Kepegawaian</div>
+  <nav>
+    <a href="/leave" class="{{ 'active' if page=='leave' }}"><span class="navicon">☼</span> Cuti</a>
+    <a href="/payroll" class="{{ 'active' if page=='payroll' }}"><span class="navicon">¤</span> Gaji saya</a>
+  </nav>
+  <div class="sidebottom">
+    SCM Spotify v1.1{% if mock_mode %} · <b style="color:var(--amber)">Mode mock</b>{% endif %}<br>
+    {% if role == 'manager' %}<a href="#" id="btnReset">Reset data demo</a> · {% endif %}<a href="/logout">Keluar</a>
+  </div>
+</aside>
+<main>
+  <div class="topbar">
+    <div><div class="eyebrow">Supply Chain Management</div><h1>{{ title }}</h1></div>
+    <div class="user">
+      <div class="bellwrap">
+        <button type="button" class="bell" id="bellBtn" aria-label="Notifikasi" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>
+          <b class="bellcount" id="bellCount" hidden></b>
+        </button>
+        <div class="bellmenu" id="bellMenu" hidden>
+          <div class="bellhead"><b>Notifikasi</b><a href="#" id="bellReadAll">Tandai semua dibaca</a></div>
+          <ul id="bellList"><li class="empty">Memuat…</li></ul>
+        </div>
+      </div>
+      <div class="whoami"><b>{{ user.full_name if user else '' }}</b><small>{{ role_label }}{% if user and user.hrm_employee_id %} · {{ user.hrm_employee_id }}{% endif %}</small></div>
+      <div class="avatar">{{ (user.full_name if user else 'A')[0]|upper }}</div>
+    </div>
+  </div>
+  <div class="statusline" id="statusline">
+    <span class="status"><i class="dot on"></i>SCM Server aktif</span>
+    <span class="status" data-sys="CRM"><i class="dot"></i>CRM: memeriksa…</span>
+    <span class="status" data-sys="HRM"><i class="dot"></i>HRM: memeriksa…</span>
+    <span class="status" data-sys="Keuangan"><i class="dot"></i>Keuangan: memeriksa…</span>
+  </div>
+  {% block content %}<div class="panel"><div class="empty">Halaman tidak ditemukan. <a href="/">Kembali ke dashboard</a></div></div>{% endblock %}
+</main>
+</div>
+
+<div class="modal-bg" id="modalBg"><div class="modal" role="dialog" aria-modal="true">
+  <h3 id="modalTitle"></h3>
+  <form id="modalForm" novalidate>
+    <div id="modalBody"></div>
+    <div class="formerr" id="modalErr"></div>
+    <div class="foot">
+      <button type="button" class="btn" id="modalCancel">Batal</button>
+      <button type="submit" class="btn primary" id="modalOk">Simpan</button>
+    </div>
+  </form>
+</div></div>
+<div id="toasts"></div>
+<script>window.SCM = {mock: {{ 'true' if mock_mode else 'false' }}, role: {{ (role or '')|tojson }},
+  userId: {{ (user.id if user else '')|tojson }}, name: {{ (user.full_name if user else '')|tojson }}};
+  window.SCM.isManager = window.SCM.role === "manager";</script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

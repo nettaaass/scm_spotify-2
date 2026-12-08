@@ -1,0 +1,3124 @@
+{
+  "info": {
+    "name": "SCM Spotify API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Koleksi uji API SCM Spotify. Atur variabel base_url (localhost atau URL Ngrok), token (SCM_API_TOKEN di .env, diperlakukan sebagai Manager) dan pegawai_password (PEGAWAI_PASSWORD). Jalankan setelah Reset data demo."
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Variabel tanggal dinamis (agar cocok dengan data seed yang relatif terhadap hari ini)",
+          "const d = new Date(); const iso = x => x.toISOString().slice(0, 10);",
+          "pm.variables.set('periode', iso(d).slice(0, 7));",
+          "const a = new Date(d); a.setDate(a.getDate() + 16); pm.variables.set('mulai_baru', iso(a));",
+          "const b = new Date(d); b.setDate(b.getDate() + 380); pm.variables.set('akhir_baru', iso(b));",
+          "pm.variables.set('hari_ini', iso(d));",
+          "const t = new Date(d); t.setDate(t.getDate() + 7); pm.variables.set('tenggat', iso(t));",
+          "const c1 = new Date(d); c1.setDate(c1.getDate() + 20); pm.variables.set('cuti_mulai', iso(c1));",
+          "const c2 = new Date(d); c2.setDate(c2.getDate() + 22); pm.variables.set('cuti_selesai', iso(c2));"
+        ]
+      }
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:5000"
+    },
+    {
+      "key": "token",
+      "value": "ganti-token-scm-anda"
+    },
+    {
+      "key": "pegawai_password",
+      "value": "ganti-password-pegawai"
+    },
+    {
+      "key": "neg_id",
+      "value": ""
+    },
+    {
+      "key": "purchase_id",
+      "value": "BLI-0001"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Umum",
+      "item": [
+        {
+          "name": "Health check (tanpa token)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "health"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tanpa token -> 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/konten?negara=ID",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "konten"
+              ],
+              "query": [
+                {
+                  "key": "negara",
+                  "value": "ID"
+                }
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. CRM -> SCM",
+      "item": [
+        {
+          "name": "Katalog lagu per negara",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "CRM"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/konten?negara=ID",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "konten"
+              ],
+              "query": [
+                {
+                  "key": "negara",
+                  "value": "ID"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Katalog hanya yang tersedia",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "CRM"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/konten?negara=ID&hanya_tersedia=true",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "konten"
+              ],
+              "query": [
+                {
+                  "key": "negara",
+                  "value": "ID"
+                },
+                {
+                  "key": "hanya_tersedia",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cek ketersediaan - tersedia",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "CRM"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/konten/TRK-0001/ketersediaan?negara=ID",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "konten",
+                "TRK-0001",
+                "ketersediaan"
+              ],
+              "query": [
+                {
+                  "key": "negara",
+                  "value": "ID"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cek ketersediaan - kontrak kedaluwarsa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "CRM"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/konten/TRK-0017/ketersediaan?negara=ID",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "konten",
+                "TRK-0017",
+                "ketersediaan"
+              ],
+              "query": [
+                {
+                  "key": "negara",
+                  "value": "ID"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cek ketersediaan - lagu tidak ada (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "CRM"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/konten/TRK-9999/ketersediaan?negara=ID",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "konten",
+                "TRK-9999",
+                "ketersediaan"
+              ],
+              "query": [
+                {
+                  "key": "negara",
+                  "value": "ID"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kirim rekap pemutaran",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "CRM"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/pemutaran/rekap",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "pemutaran",
+                "rekap"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_rekap\": \"CRM-REKAP-2026-11-01\",\n  \"periode\": \"{{periode}}\",\n  \"items\": [\n    {\n      \"id_lagu\": \"TRK-0002\",\n      \"negara\": \"ID\",\n      \"jumlah_pemutaran\": 10000\n    },\n    {\n      \"id_lagu\": \"TRK-0014\",\n      \"negara\": \"MY\",\n      \"jumlah_pemutaran\": 2500\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kirim rekap yang sama lagi (409 duplikat)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "CRM"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/pemutaran/rekap",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "pemutaran",
+                "rekap"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"periode\": \"{{periode}}\",\n  \"items\": [\n    {\n      \"id_lagu\": \"TRK-0002\",\n      \"negara\": \"ID\",\n      \"jumlah_pemutaran\": 10000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rekap tidak valid (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "CRM"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/pemutaran/rekap",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "pemutaran",
+                "rekap"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"periode\": \"2026-13\",\n  \"items\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Keuangan <-> SCM",
+      "item": [
+        {
+          "name": "Ambil data pemasok",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Keuangan"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/pemasok/LBL-001",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "pemasok",
+                "LBL-001"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detail royalti",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Keuangan"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/royalti/ROY-0001",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "royalti",
+                "ROY-0001"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SCM ajukan royalti ke Keuangan (trigger)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/royalti/ROY-0001/ajukan",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "royalti",
+                "ROY-0001",
+                "ajukan"
+              ]
+            },
+            "description": "SCM mengirim POST ke KEUANGAN_BASE_URL + KEUANGAN_ROYALTY_PATH"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Keuangan update status -> dibayar",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Keuangan"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/royalti/ROY-0001/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "royalti",
+                "ROY-0001",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"dibayar\",\n  \"referensi_pembayaran\": \"PAY-2026-0001\",\n  \"tanggal_bayar\": \"2026-11-30\",\n  \"catatan\": \"Transfer berhasil\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Status tidak valid (422)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Keuangan"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/royalti/ROY-0001/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "royalti",
+                "ROY-0001",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"selesai\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Negosiasi & HRM (/api)",
+      "description": "Negosiasi dikerjakan SCM sendiri. Token API = Manager. Langkah pegawai memakai login session (request 'Login sebagai Pegawai' lalu 'Logout'). Jalankan setelah Reset data demo.",
+      "item": [
+        {
+          "name": "Daftar pegawai SCM dari HRM",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/employees",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "employees"
+              ]
+            },
+            "description": "Proxy ke GET HRM_BASE_URL + HRM_EMPLOYEE_PATH?divisi=SCM. EMP-003 berstatus cuti."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));",
+                  "pm.test('EMP-003 cuti', () => pm.expect(pm.response.json().data.find(e => e.id_pegawai === 'EMP-003').cuti).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kontrak perlu negosiasi (notifikasi)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/licenses/notifications",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "licenses",
+                "notifications"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));",
+                  "pm.test('LIC-003 ada', () => pm.expect(pm.response.json().data.map(l => l.id)).to.include('LIC-003'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buat negosiasi ke pegawai cuti (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"perpanjangan\",\n  \"license_id\": \"LIC-003\",\n  \"assigned_to\": \"EMP-003\",\n  \"due_date\": \"{{tenggat}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buat negosiasi assigned_to bukan pegawai (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"perpanjangan\",\n  \"license_id\": \"LIC-003\",\n  \"assigned_to\": \"USR-001\",\n  \"due_date\": \"{{tenggat}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buat negosiasi pembelian baru",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"pembelian baru\",\n  \"supplier_id\": \"LBL-001\",\n  \"song_id\": \"TRK-0004\",\n  \"assigned_to\": \"EMP-002\",\n  \"due_date\": \"{{tenggat}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));",
+                  "pm.collectionVariables.set('neg_id', pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Setujui saat masih ditugaskan (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations/{{neg_id}}/approve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations",
+                "{{neg_id}}",
+                "approve"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login sebagai Pegawai (session)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "sinta",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{pegawai_password}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Isi variabel pegawai_password (PEGAWAI_PASSWORD di .env). Cookie session dipakai request berikutnya.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Login berhasil', () => pm.expect(pm.response.text()).to.not.include('Username atau password salah'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pegawai: daftar tugas saya",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));",
+                  "pm.test('Hanya milik pegawai', () => pm.response.json().data.forEach(n => pm.expect(n.assigned_to).to.eql('USR-002')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pegawai: mulai negosiasi",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations/{{neg_id}}/start",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations",
+                "{{neg_id}}",
+                "start"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pegawai: kirim hasil sepakat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations/{{neg_id}}/result",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations",
+                "{{neg_id}}",
+                "result"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hasil\": \"sepakat\",\n  \"proposed_start_date\": \"{{hari_ini}}\",\n  \"proposed_end_date\": \"{{akhir_baru}}\",\n  \"proposed_territories\": \"TH\",\n  \"proposed_rate\": 60,\n  \"license_fee\": 15000000,\n  \"result_notes\": \"Pemasok setuju lisensi Thailand\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));",
+                  "pm.test('Menunggu persetujuan', () => pm.expect(pm.response.json().data.status).to.eql('menunggu persetujuan'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pegawai: tambah pemasok ditolak (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/suppliers",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "suppliers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Tidak boleh\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pegawai: ajukan royalti ditolak (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/royalties/ROY-0001/submit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "royalties",
+                "ROY-0001",
+                "submit"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout Pegawai",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "logout"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager: setujui hasil",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations/{{neg_id}}/approve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations",
+                "{{neg_id}}",
+                "approve"
+              ]
+            },
+            "description": "Membuat kontrak baru + tagihan pembelian lisensi (license_fee > 0) dalam satu transaksi."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('Berhasil + kontrak baru', () => { pm.expect(d.status).to.eql('berhasil'); pm.expect(d.result_license_id).to.match(/^LIC-/); });",
+                  "pm.collectionVariables.set('purchase_id', d.purchase_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detail negosiasi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations/{{neg_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations",
+                "{{neg_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Daftar negosiasi (filter)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations?status=berhasil",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "berhasil"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Permintaan lisensi dari CRM",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/license-demand",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "license-demand"
+              ]
+            },
+            "description": "Opsional. Jika CRM tidak tersedia tetap 200 dengan data [] dan pesan 'data CRM belum tersedia'."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3b. Keuangan <-> SCM: pembelian lisensi",
+      "item": [
+        {
+          "name": "Daftar pembelian lisensi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/license-purchases",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "license-purchases"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detail pembelian lisensi (Keuangan)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/pembelian-lisensi/{{purchase_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "pembelian-lisensi",
+                "{{purchase_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SCM ajukan pembelian lisensi ke Keuangan (trigger)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/pembelian-lisensi/{{purchase_id}}/ajukan",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "pembelian-lisensi",
+                "{{purchase_id}}",
+                "ajukan"
+              ]
+            },
+            "description": "SCM mengirim POST ke KEUANGAN_BASE_URL + KEUANGAN_LICENSE_PATH"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Keuangan update status -> dibayar",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Keuangan"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/pembelian-lisensi/{{purchase_id}}/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "pembelian-lisensi",
+                "{{purchase_id}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"dibayar\",\n  \"referensi_pembayaran\": \"PAY-LIC-0001\",\n  \"catatan\": \"Transfer berhasil\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Status tidak valid (422)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Keuangan"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/pembelian-lisensi/{{purchase_id}}/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "pembelian-lisensi",
+                "{{purchase_id}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"entah\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pembelian tidak ada (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/pembelian-lisensi/BLI-9999",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "pembelian-lisensi",
+                "BLI-9999"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3c. Cuti (HRM) & gaji (Keuangan)",
+      "description": "Dengan token API dipakai akun Manager (EMP-001). SCM tidak menyimpan data cuti/gaji.",
+      "item": [
+        {
+          "name": "Ajukan cuti",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/leave",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "leave"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jenis_cuti\": \"tahunan\",\n  \"tanggal_mulai\": \"{{cuti_mulai}}\",\n  \"tanggal_selesai\": \"{{cuti_selesai}}\",\n  \"alasan\": \"Liburan keluarga\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));",
+                  "pm.test('Status diajukan', () => pm.expect(pm.response.json().data.status).to.eql('diajukan'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ajukan cuti tanggal terbalik (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/leave",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "leave"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jenis_cuti\": \"tahunan\",\n  \"tanggal_mulai\": \"{{cuti_selesai}}\",\n  \"tanggal_selesai\": \"{{cuti_mulai}}\",\n  \"alasan\": \"Salah tanggal\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Riwayat cuti",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/leave",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "leave"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Gaji saya",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/payroll",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "payroll"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Notifikasi saya",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/notifications",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. CRUD internal (/api)",
+      "item": [
+        {
+          "name": "List pemasok",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/suppliers",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "suppliers"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tambah pemasok",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/suppliers",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "suppliers"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Label Postman\",\n  \"address\": \"Jl. Uji No. 1, Jakarta\",\n  \"bank_name\": \"BCA\",\n  \"account_number\": \"9876543210\",\n  \"account_holder\": \"PT Label Postman\",\n  \"contact_email\": \"uji@postman.example\",\n  \"status\": \"aktif\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit pemasok",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/suppliers/LBL-006",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "suppliers",
+                "LBL-006"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"nonaktif\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Hapus pemasok",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/suppliers/LBL-006",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "suppliers",
+                "LBL-006"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List lagu + filter",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/songs?q=&supplier_id=LBL-001&negara=ID",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "songs"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": ""
+                },
+                {
+                  "key": "supplier_id",
+                  "value": "LBL-001"
+                },
+                {
+                  "key": "negara",
+                  "value": "ID"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tambah lagu",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/songs",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "songs"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Lagu Uji\",\n  \"artist\": \"Artis Uji\",\n  \"supplier_id\": \"LBL-001\",\n  \"album\": \"Uji\",\n  \"genre\": \"Pop\",\n  \"duration_sec\": 200,\n  \"release_year\": 2026\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List kontrak",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/licenses",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "licenses"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tambah kontrak",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/licenses",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "licenses"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_id\": \"LBL-003\",\n  \"song_id\": \"\",\n  \"start_date\": \"{{mulai_baru}}\",\n  \"end_date\": \"{{akhir_baru}}\",\n  \"territories\": \"ID,MY\",\n  \"royalty_rate\": 55,\n  \"notes\": \"Perpanjangan LIC-003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tambah kontrak tanggal salah (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/licenses",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "licenses"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_id\": \"LBL-001\",\n  \"start_date\": \"2027-01-01\",\n  \"end_date\": \"2026-01-01\",\n  \"territories\": \"ID\",\n  \"royalty_rate\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List royalti",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/royalties",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "royalties"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log API",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/logs?limit=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "logs"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Mock (MOCK_MODE=true)",
+      "item": [
+        {
+          "name": "Mock HRM - daftar pegawai SCM",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/hrm/v1/pegawai?divisi=SCM",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "hrm",
+                "v1",
+                "pegawai"
+              ],
+              "query": [
+                {
+                  "key": "divisi",
+                  "value": "SCM"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock HRM - riwayat cuti",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/hrm/v1/cuti",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "hrm",
+                "v1",
+                "cuti"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock Keuangan - daftar tagihan diterima",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/keuangan/v1/royalti",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "keuangan",
+                "v1",
+                "royalti"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock Keuangan - daftar tagihan pembelian lisensi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/keuangan/v1/pembelian-lisensi",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "keuangan",
+                "v1",
+                "pembelian-lisensi"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock Keuangan - gaji EMP-002",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/keuangan/v1/gaji?id_pegawai=EMP-002",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "keuangan",
+                "v1",
+                "gaji"
+              ],
+              "query": [
+                {
+                  "key": "id_pegawai",
+                  "value": "EMP-002"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock CRM - permintaan lisensi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/crm/v1/permintaan-lisensi",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "crm",
+                "v1",
+                "permintaan-lisensi"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock Keuangan bayar royalti",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/keuangan/bayar/ROY-0003",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "keuangan",
+                "bayar",
+                "ROY-0003"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"dibayar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock Keuangan bayar pembelian lisensi",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/keuangan/bayar-lisensi/{{purchase_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "keuangan",
+                "bayar-lisensi",
+                "{{purchase_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"dibayar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Mock Keuangan memanggil PUT /v1/pembelian-lisensi/{id}/status ke SCM."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock Keuangan mode gagal ON",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/keuangan/fail?on=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "keuangan",
+                "fail"
+              ],
+              "query": [
+                {
+                  "key": "on",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock Keuangan mode gagal OFF",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/keuangan/fail?on=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "keuangan",
+                "fail"
+              ],
+              "query": [
+                {
+                  "key": "on",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock HRM mode gagal ON",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/hrm/fail?on=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "hrm",
+                "fail"
+              ],
+              "query": [
+                {
+                  "key": "on",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buat negosiasi saat HRM mati (502)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/negotiations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "negotiations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"perpanjangan\",\n  \"license_id\": \"LIC-003\",\n  \"assigned_to\": \"EMP-002\",\n  \"due_date\": \"{{tenggat}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 502', () => pm.response.to.have.status(502));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock HRM mode gagal OFF",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              },
+              {
+                "key": "X-Client-System",
+                "value": "Dashboard"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/mock/hrm/fail?on=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "mock",
+                "hrm",
+                "fail"
+              ],
+              "query": [
+                {
+                  "key": "on",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reset data demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/demo/reset",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "demo",
+                "reset"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

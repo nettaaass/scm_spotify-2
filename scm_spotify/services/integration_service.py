@@ -1,0 +1,397 @@
+"""
+services/integration_service.py — Komunikasi keluar SCM -> Keuangan / HRM / CRM,
+pencatatan log API, cek koneksi, dan pembuat payload.
+
+PENYESUAIAN FORMAT DENGAN KELOMPOK LAIN:
+Jika kelompok lain memakai nama field berbeda, cukup ubah fungsi build_*_payload()
+dan normalisasi _norm_*() di bawah. URL & path endpoint diatur lewat .env
+(KEUANGAN_BASE_URL, KEUANGAN_ROYALTY_PATH, KEUANGAN_LICENSE_PATH, KEUANGAN_PAYROLL_PATH,
+ HRM_BASE_URL, HRM_EMPLOYEE_PATH, HRM_LEAVE_PATH, CRM_BASE_URL, CRM_DEMAND_PATH).
+"""
+import time
+from datetime import datetime
+from urllib.parse import urlencode
+
+import requests
+from flask import current_app
+
+from services.purchase_service import get_purchase
+from services.royalty_service import get_royalty
+
+
+# ----------------------------------------------------------------- logging
+def log_api(db, direction, sender, receiver, endpoint, method, status_code, message, duration_ms=None):
+    db.execute(
+        """INSERT INTO api_logs (direction, sender, receiver, endpoint, method, status_code, message, duration_ms)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (direction, sender, receiver, endpoint[:300], method, status_code, (message or "")[:500], duration_ms),
+    )
+    db.commit()
+
+
+def log_activity(db, category, message):
+    db.execute("INSERT INTO activities (category, message) VALUES (?,?)", (category, message[:300]))
+    db.commit()
+
+
+# ----------------------------------------------------------------- http
+def _headers(token):
+    h = {"Content-Type": "application/json", "Accept": "application/json",
+         "ngrok-skip-browser-warning": "true", "User-Agent": "SCM-Spotify/1.0"}
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+        h["X-API-Key"] = token
+    return h
+
+
+def call_external(db, system, method, base_url, path, token=None, payload=None):
+    """
+    Panggil API sistem lain + catat ke api_logs.
+    Return (ok: bool, status_code: int|None, body: dict|str|None, error: str|None)
+    """
+    if not base_url:
+        msg = f"URL {system} belum dikonfigurasi di .env"
+        log_api(db, "KELUAR", "SCM", system, path, method, None, msg)
+        return False, None, None, msg
+    url = base_url.rstrip("/") + "/" + path.lstrip("/")
+    t0 = time.time()
+    try:
+        resp = requests.request(method, url, headers=_headers(token), json=payload,
+                                timeout=current_app.config["HTTP_TIMEOUT"])
+        ms = int((time.time() - t0) * 1000)
+        try:
+            body = resp.json()
+        except ValueError:
+            body = resp.text[:500]
+        ok = 200 <= resp.status_code < 300
+        note = "Berhasil" if ok else f"Ditolak: {str(body)[:200]}"
+        log_api(db, "KELUAR", "SCM", system, path, method, resp.status_code, note, ms)
+        return ok, resp.status_code, body, None if ok else f"HTTP {resp.status_code}: {str(body)[:200]}"
+    except requests.RequestException as e:
+        ms = int((time.time() - t0) * 1000)
+        msg = f"Tidak dapat terhubung ke {system}: {e.__class__.__name__}"
+        log_api(db, "KELUAR", "SCM", system, path, method, None, msg, ms)
+        return False, None, None, msg
+
+
+def _pick(body, *keys):
+    """Ambil referensi dari respons sistem lain (format respons bisa berbeda-beda)."""
+    if not isinstance(body, dict):
+        return None
+    sources = [body]
+    if isinstance(body.get("data"), dict):
+        sources.insert(0, body["data"])
+    for src in sources:
+        for k in keys:
+            if src.get(k):
+                return str(src[k])
+    return None
+
+
+# ----------------------------------------------------------------- payload builders
+def callback_url(path):
+    base = current_app.config["PUBLIC_BASE_URL"] or current_app.config["SCM_INTERNAL_URL"]
+    return base.rstrip("/") + path
+
+
+def build_finance_payload(royalty, supplier):
+    return {
+        "sumber": "SCM",
+        "id_royalti": royalty["id"],
+        "periode": royalty["period"],
+        "pemasok": _supplier_block(supplier),
+        "rincian": {
+            "id_lagu": royalty["song_id"],
+            "judul_lagu": royalty["song_title"],
+            "artis": royalty["song_artist"],
+            "negara": royalty["country"],
+            "id_kontrak": royalty["license_id"],
+            "jumlah_pemutaran": royalty["play_count"],
+            "tarif_per_pemutaran": royalty["rate"],
+            "rumus": f"{royalty['play_count']} x {royalty['rate']:g} = {royalty['amount']:g}",
+        },
+        "total_royalti": royalty["amount"],
+        "mata_uang": current_app.config["CURRENCY"],
+        "tanggal_pengajuan": datetime.now().isoformat(timespec="seconds"),
+        "callback_status_url": callback_url(f"/v1/royalti/{royalty['id']}/status"),
+    }
+
+
+def _supplier_block(supplier):
+    return {
+        "id_pemasok": supplier["id"],
+        "nama": supplier["name"],
+        "alamat": supplier["address"],
+        "email": supplier.get("contact_email"),
+        "rekening": {
+            "bank": supplier["bank_name"],
+            "nomor_rekening": supplier["account_number"],
+            "atas_nama": supplier["account_holder"],
+        },
+    }
+
+
+def build_license_purchase_payload(purchase, supplier, license_row):
+    return {
+        "sumber": "SCM",
+        "jenis": "pembelian_lisensi",
+        "id_pembelian": purchase["id"],
+        "id_negosiasi": purchase["negotiation_id"],
+        "pemasok": _supplier_block(supplier),
+        "kontrak": {
+            "id_kontrak": license_row["id"],
+            "tanggal_mulai": license_row["start_date"],
+            "tanggal_berakhir": license_row["end_date"],
+            "wilayah": license_row["territories"].split(","),
+            "tarif_royalti": license_row["royalty_rate"],
+        },
+        "nominal": purchase["amount"],
+        "mata_uang": current_app.config["CURRENCY"],
+        "tanggal_pengajuan": datetime.now().isoformat(timespec="seconds"),
+        "callback_status_url": callback_url(f"/v1/pembelian-lisensi/{purchase['id']}/status"),
+    }
+
+
+# ----------------------------------------------------------------- SCM -> Keuangan (tagihan)
+SUBMITTABLE = ("belum diajukan", "gagal kirim", "ditolak")
+
+
+def _royalty_payload(db, r):
+    supplier = dict(db.execute("SELECT * FROM suppliers WHERE id=?", (r["supplier_id"],)).fetchone())
+    return build_finance_payload(r, supplier)
+
+
+def _purchase_payload(db, p):
+    supplier = dict(db.execute("SELECT * FROM suppliers WHERE id=?", (p["supplier_id"],)).fetchone())
+    lic = dict(db.execute("SELECT * FROM licenses WHERE id=?", (p["license_id"],)).fetchone())
+    return build_license_purchase_payload(p, supplier, lic)
+
+
+# Jenis tagihan ke Keuangan. Alur status & kirim ulang sama untuk keduanya.
+BILLING_KINDS = {
+    "royalti": {"table": "royalties", "label": "Royalti", "category": "royalti",
+                "get": get_royalty, "payload": _royalty_payload, "path_key": "KEUANGAN_ROYALTY_PATH"},
+    "pembelian": {"table": "license_purchases", "label": "Pembelian lisensi", "category": "pembelian",
+                  "get": get_purchase, "payload": _purchase_payload, "path_key": "KEUANGAN_LICENSE_PATH"},
+}
+
+
+def submit_billing(db, kind, rec_id):
+    """Kirim tagihan (royalti / pembelian lisensi) ke Keuangan. Return (ok, message, record_dict)."""
+    k = BILLING_KINDS[kind]
+    r = k["get"](db, rec_id)
+    if not r:
+        return False, f"{k['label']} {rec_id} tidak ditemukan", None
+    if r["payment_status"] not in SUBMITTABLE:
+        return False, f"{k['label']} {rec_id} berstatus '{r['payment_status']}', tidak dapat diajukan ulang", r
+    payload = k["payload"](db, r)
+    cfg = current_app.config
+    ok, code, body, err = call_external(db, "Keuangan", "POST", cfg["KEUANGAN_BASE_URL"],
+                                        cfg[k["path_key"]], cfg["KEUANGAN_API_TOKEN"], payload)
+    if ok:
+        ref = _pick(body, "id_tagihan", "id_transaksi", "id", "referensi", "invoice_id")
+        db.execute(f"""UPDATE {k['table']} SET payment_status='diajukan', finance_ref=?, submitted_at=datetime('now','localtime'),
+                      submit_attempts=submit_attempts+1, last_error=NULL, updated_at=datetime('now','localtime')
+                      WHERE id=?""", (ref, rec_id))
+        db.commit()
+        log_activity(db, k["category"], f"{k['label']} {rec_id} diajukan ke Keuangan (ref: {ref or '-'})")
+        return True, f"{k['label']} {rec_id} berhasil diajukan ke Keuangan", k["get"](db, rec_id)
+    db.execute(f"""UPDATE {k['table']} SET payment_status='gagal kirim', submit_attempts=submit_attempts+1,
+                  last_error=?, updated_at=datetime('now','localtime') WHERE id=?""", (err, rec_id))
+    db.commit()
+    log_activity(db, k["category"], f"Gagal mengajukan {k['label'].lower()} {rec_id}: {err}")
+    return False, f"Gagal mengirim ke Keuangan: {err}. Status disimpan 'gagal kirim', silakan kirim ulang.", \
+        k["get"](db, rec_id)
+
+
+def submit_royalty(db, royalty_id):
+    """Kirim tagihan royalti ke Keuangan. Return (ok, message, royalty_dict)."""
+    return submit_billing(db, "royalti", royalty_id)
+
+
+def submit_license_purchase(db, purchase_id):
+    """Kirim tagihan pembelian lisensi ke Keuangan. Return (ok, message, purchase_dict)."""
+    return submit_billing(db, "pembelian", purchase_id)
+
+
+# ----------------------------------------------------------------- baca data HRM / Keuangan / CRM
+def _with_query(path, **params):
+    q = urlencode({k: v for k, v in params.items() if v not in (None, "")})
+    return path + (("&" if "?" in path else "?") + q if q else "")
+
+
+def extract_list(body, *keys):
+    """Parser toleran: data boleh list di root, di 'data', atau di salah satu key (mis. 'pegawai')."""
+    if isinstance(body, list):
+        return body
+    if not isinstance(body, dict):
+        return None
+    for src in (body.get("data"), body):
+        if isinstance(src, list):
+            return src
+        if isinstance(src, dict):
+            for k in (*keys, "items", "data", "hasil", "results"):
+                if isinstance(src.get(k), list):
+                    return src[k]
+    return None
+
+
+def extract_obj(body):
+    """Ambil objek data dari respons: {data:{...}} atau objek di root."""
+    if isinstance(body, dict):
+        return body["data"] if isinstance(body.get("data"), dict) else body
+    return {}
+
+
+def _first(d, *keys, default=None):
+    for k in keys:
+        if isinstance(d, dict) and d.get(k) not in (None, ""):
+            return d[k]
+    return default
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _norm_employee(e):
+    return {
+        "id_pegawai": str(_first(e, "id_pegawai", "id_karyawan", "employee_id", "id", default="")),
+        "nama": _first(e, "nama", "nama_pegawai", "name", default="-"),
+        "jabatan": _first(e, "jabatan", "posisi", "position", default="-"),
+        "divisi": _first(e, "divisi", "department", "departemen", default="-"),
+        "status": str(_first(e, "status", "status_kehadiran", "status_kerja", default="aktif")).strip().lower(),
+    }
+
+
+def _norm_leave(c):
+    return {
+        "id_cuti": _first(c, "id_cuti", "id", "leave_id"),
+        "id_pegawai": _first(c, "id_pegawai", "employee_id"),
+        "jenis_cuti": _first(c, "jenis_cuti", "jenis", "type", default="-"),
+        "tanggal_mulai": _first(c, "tanggal_mulai", "mulai", "start_date"),
+        "tanggal_selesai": _first(c, "tanggal_selesai", "selesai", "end_date"),
+        "alasan": _first(c, "alasan", "keterangan", "reason", default=""),
+        "status": str(_first(c, "status", "status_cuti", default="diajukan")).strip().lower(),
+        "diajukan_pada": _first(c, "diajukan_pada", "tanggal_pengajuan", "created_at"),
+    }
+
+
+def _norm_payroll(p):
+    return {
+        "periode": _first(p, "periode", "bulan", "period", default="-"),
+        "gaji_pokok": _num(_first(p, "gaji_pokok", "basic_salary", default=0)),
+        "tunjangan": _num(_first(p, "tunjangan", "allowance", default=0)),
+        "potongan": _num(_first(p, "potongan", "deduction", default=0)),
+        "total": _num(_first(p, "total", "gaji_bersih", "take_home_pay", default=0)),
+        "status_bayar": str(_first(p, "status_bayar", "status", default="-")).strip().lower(),
+    }
+
+
+def _norm_demand(d):
+    return {
+        "judul": _first(d, "judul", "judul_lagu", "title", default="-"),
+        "artis": _first(d, "artis", "artist", default="-"),
+        "jumlah_permintaan": int(_num(_first(d, "jumlah_permintaan", "jumlah", "total", default=0))),
+        "negara": _first(d, "negara", "country", default="-"),
+    }
+
+
+def fetch_employees(db):
+    """GET HRM daftar pegawai divisi SCM. Return (ok, list|None, error)."""
+    cfg = current_app.config
+    ok, code, body, err = call_external(db, "HRM", "GET", cfg["HRM_BASE_URL"],
+                                        _with_query(cfg["HRM_EMPLOYEE_PATH"], divisi=cfg["HRM_DIVISION"]),
+                                        cfg["HRM_API_TOKEN"])
+    if not ok:
+        return False, None, err
+    items = extract_list(body, "pegawai", "employees", "karyawan")
+    if items is None:
+        return False, None, "Format respons daftar pegawai dari HRM tidak dikenali"
+    return True, [_norm_employee(e) for e in items if isinstance(e, dict)], None
+
+
+def submit_leave(db, employee_id, data):
+    """POST pengajuan cuti ke HRM. Return (ok, dict|None, error)."""
+    cfg = current_app.config
+    payload = {"sumber": "SCM", "id_pegawai": employee_id, **data}
+    ok, code, body, err = call_external(db, "HRM", "POST", cfg["HRM_BASE_URL"], cfg["HRM_LEAVE_PATH"],
+                                        cfg["HRM_API_TOKEN"], payload)
+    if not ok:
+        return False, None, err
+    obj = extract_obj(body)
+    res = _norm_leave({**payload, **obj})
+    res["id_cuti"] = _pick(body, "id_cuti", "id", "leave_id") or res["id_cuti"]
+    return True, res, None
+
+
+def fetch_leave(db, employee_id):
+    cfg = current_app.config
+    ok, code, body, err = call_external(db, "HRM", "GET", cfg["HRM_BASE_URL"],
+                                        _with_query(cfg["HRM_LEAVE_PATH"], id_pegawai=employee_id),
+                                        cfg["HRM_API_TOKEN"])
+    if not ok:
+        return False, None, err
+    items = extract_list(body, "cuti", "riwayat", "leaves")
+    if items is None:
+        return False, None, "Format respons riwayat cuti dari HRM tidak dikenali"
+    return True, [_norm_leave(c) for c in items if isinstance(c, dict)], None
+
+
+def fetch_payroll(db, employee_id):
+    cfg = current_app.config
+    ok, code, body, err = call_external(db, "Keuangan", "GET", cfg["KEUANGAN_BASE_URL"],
+                                        _with_query(cfg["KEUANGAN_PAYROLL_PATH"], id_pegawai=employee_id),
+                                        cfg["KEUANGAN_API_TOKEN"])
+    if not ok:
+        return False, None, err
+    items = extract_list(body, "gaji", "payroll", "riwayat")
+    if items is None:
+        return False, None, "Format respons data gaji dari Keuangan tidak dikenali"
+    return True, [_norm_payroll(p) for p in items if isinstance(p, dict)], None
+
+
+def fetch_license_demand(db):
+    cfg = current_app.config
+    ok, code, body, err = call_external(db, "CRM", "GET", cfg["CRM_BASE_URL"], cfg["CRM_DEMAND_PATH"],
+                                        cfg["CRM_API_TOKEN"])
+    if not ok:
+        return False, None, err
+    items = extract_list(body, "permintaan", "permintaan_lisensi", "demand")
+    if items is None:
+        return False, None, "Format respons permintaan lisensi dari CRM tidak dikenali"
+    return True, [_norm_demand(d) for d in items if isinstance(d, dict)], None
+
+
+# ----------------------------------------------------------------- connection status
+def _ping(base_url, path):
+    if not base_url:
+        return {"status": "belum dikonfigurasi", "online": False, "url": None}
+    url = base_url.rstrip("/") + "/" + path.lstrip("/")
+    t0 = time.time()
+    try:
+        r = requests.get(url, headers=_headers(None), timeout=3)
+        return {"status": "terhubung" if r.status_code < 500 else "error", "online": r.status_code < 500,
+                "http": r.status_code, "ms": int((time.time() - t0) * 1000), "url": base_url}
+    except requests.RequestException:
+        return {"status": "tidak terhubung", "online": False, "url": base_url}
+
+
+def connection_status(db):
+    cfg = current_app.config
+    mock_root = "/mock/"
+    res = {
+        "CRM": _ping(cfg["CRM_BASE_URL"], cfg["CRM_HEALTH_PATH"]),
+        "HRM": _ping(cfg["HRM_BASE_URL"], cfg["HRM_HEALTH_PATH"]),
+        "Keuangan": _ping(cfg["KEUANGAN_BASE_URL"], cfg["KEUANGAN_HEALTH_PATH"]),
+    }
+    for k, v in res.items():
+        v["mock"] = bool(v.get("url") and mock_root in v["url"])
+        last = db.execute(
+            "SELECT created_at FROM api_logs WHERE sender LIKE ? OR receiver LIKE ? ORDER BY id DESC LIMIT 1",
+            (k + "%", k + "%")).fetchone()
+        v["aktivitas_terakhir"] = last["created_at"] if last else None
+    return res

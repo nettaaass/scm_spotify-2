@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="cards c4">
+  <div class="card"><div class="label">Gaji terakhir</div><div class="metric ok" id="pLast">–</div><div class="hint" id="pLastHint">–</div></div>
+  <div class="card"><div class="label">Gaji pokok</div><div class="metric" id="pBase">–</div><div class="hint">Periode terakhir</div></div>
+  <div class="card"><div class="label">Tunjangan</div><div class="metric" id="pAllow">–</div><div class="hint">Periode terakhir</div></div>
+  <div class="card"><div class="label">Potongan</div><div class="metric bad" id="pCut">–</div><div class="hint">Periode terakhir</div></div>
+</div>
+<div class="panel">
+  <div class="panelhead"><h2>Rincian gaji per periode</h2><small>{{ user.full_name }} · {{ user.hrm_employee_id or '-' }}</small></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Periode</th><th class="num">Gaji pokok</th><th class="num">Tunjangan</th><th class="num">Potongan</th><th class="num">Total diterima</th><th>Status bayar</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="6" class="empty">Memuat…</td></tr></tbody>
+  </table></div>
+  <div class="notice">Data gaji dibaca langsung dari sistem <b>Keuangan</b>
+    (<span class="mono">GET KEUANGAN_BASE_URL + KEUANGAN_PAYROLL_PATH?id_pegawai=…</span>) dan tidak disimpan di SCM.</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/payroll.js') }}"></script>{% endblock %}

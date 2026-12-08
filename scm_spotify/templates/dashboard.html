@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="cards auto">
+  <div class="card"><div class="label">Total pemasok</div><div class="metric" id="mSup">–</div><div class="hint" id="mSupHint">Pemasok konten terdaftar</div></div>
+  <div class="card"><div class="label">Total lagu</div><div class="metric" id="mSong">–</div><div class="hint">Konten dalam katalog</div></div>
+  <div class="card"><div class="label">Kontrak aktif</div><div class="metric ok" id="mAct">–</div><div class="hint">Masih berlaku</div></div>
+  <div class="card"><div class="label">Kontrak hampir habis</div><div class="metric warn" id="mExp">–</div><div class="hint" id="mExpHint">Perlu ditindaklanjuti</div></div>
+  <div class="card"><div class="label">Kontrak kedaluwarsa</div><div class="metric bad" id="mDead">–</div><div class="hint">Perlu pemeriksaan lisensi</div></div>
+  <div class="card"><div class="label">{{ 'Negosiasi aktif' if role == 'manager' else 'Tugas negosiasi aktif' }}</div><div class="metric" id="mNeg">–</div><div class="hint" id="mNegHint"><a href="/negotiations">Buka negosiasi</a></div></div>
+  <div class="card"><div class="label">Pembelian lisensi menunggu</div><div class="metric warn" id="mBuy">–</div><div class="hint" id="mBuyHint"><a href="/purchases">Buka pembelian lisensi</a></div></div>
+</div>
+
+<div class="grid2">
+  <div class="panel">
+    <div class="panelhead"><h2>Status kontrak lisensi</h2><a class="btn" href="/contracts">Lihat semua</a></div>
+    <div class="tablewrap"><table><thead><tr><th>Kontrak</th><th>Pemasok</th><th>Berakhir</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody id="tContracts"><tr><td colspan="5" class="empty">Memuat…</td></tr></tbody></table></div>
+    <div class="notice" id="expNotice">Kontrak hampir habis / kedaluwarsa ditindaklanjuti lewat negosiasi oleh pegawai SCM.</div>
+  </div>
+  <div class="panel">
+    <div class="panelhead"><h2>Ringkasan royalti</h2><a class="btn" href="/royalties">Kelola</a></div>
+    <div class="barlist" id="royBars"></div>
+    <div class="notice" id="royTotal">–</div>
+  </div>
+</div>
+
+<div class="grid2">
+  <div class="panel">
+    <div class="panelhead"><h2>Aktivitas terbaru</h2><small>Aktivitas sistem &amp; pengguna</small></div>
+    <ul class="feed" id="feed"><li class="empty">Memuat…</li></ul>
+  </div>
+  <div class="panel">
+    <div class="panelhead"><h2>Ketersediaan katalog</h2>
+      <select id="selCountry" style="width:auto"></select></div>
+    <div class="barlist" id="availBars"></div>
+    <div class="notice">Ketersediaan dihitung dari masa berlaku kontrak, wilayah lisensi, dan status pemasok.</div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panelhead"><h2>Log API terbaru</h2><a class="btn" href="/logs">Buka log</a></div>
+  <div class="log" id="miniLog">Memuat…</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>{% endblock %}

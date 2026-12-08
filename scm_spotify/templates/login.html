@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login — SCM Spotify</title>
+<link rel="icon" href="{{ url_for('static', filename='assets/favicon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="loginwrap">
+  <form class="loginbox" method="post">
+    <div class="brand" style="padding:0">SCM <span>/</span> Spotify</div>
+    <p class="hint" style="margin:4px 0 22px">Masuk ke dashboard Supply Chain Management</p>
+    {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+    <div class="field"><label for="u">Username</label><input id="u" name="username" required autofocus autocomplete="username"></div>
+    <div class="field"><label for="p">Password</label><input id="p" name="password" type="password" required autocomplete="current-password"></div>
+    <button class="btn primary" style="width:100%;padding:10px">Masuk</button>
+    <p class="hint" style="margin-top:16px">Akun demo: Manager <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>,
+      Pegawai <code>sinta</code> atau <code>budi</code> / <code>PEGAWAI_PASSWORD</code> (diatur di file <code>.env</code>;
+      jika kosong, password acak dicetak di terminal saat start).</p>
+  </form>
+</div>
+</body>
+</html>

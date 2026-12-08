@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="panel">
+  <div class="panelhead"><h2>Log komunikasi API</h2>
+    <div class="actions">
+      <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="auto" style="width:auto" checked> Auto-refresh</label>
+      <button class="btn" id="btnRefresh">Refresh</button>
+      <button class="btn danger" id="btnClear">Bersihkan log</button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <select id="fDir"><option value="">Semua arah</option><option value="MASUK">Masuk ke SCM</option><option value="KELUAR">Keluar dari SCM</option></select>
+    <select id="fSys"><option value="">Semua sistem</option><option>CRM</option><option>Keuangan</option><option>HRM</option><option>Dashboard</option><option>Klien API</option></select>
+    <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="fErr" style="width:auto"> Hanya error</label>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Waktu</th><th>Arah</th><th>Pengirim</th><th>Penerima</th><th>Metode</th><th>Endpoint</th><th>Status</th><th>Keterangan proses</th><th class="num">Durasi</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="9" class="empty">Memuat…</td></tr></tbody>
+  </table></div>
+  <div class="notice">Semua request ke endpoint <span class="mono">/v1/*</span> (masuk) dan panggilan SCM ke CRM/HRM/Keuangan (keluar) dicatat otomatis.
+    Sistem lain disarankan mengirim header <span class="mono">X-Client-System: CRM</span> / <span class="mono">Keuangan</span> / <span class="mono">HRM</span>.</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/logs.js') }}"></script>{% endblock %}

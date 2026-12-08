@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="cards c4">
+  <div class="card"><div class="label">{{ 'Negosiasi aktif' if role == 'manager' else 'Tugas aktif' }}</div><div class="metric" id="nAct">–</div><div class="hint">Ditugaskan + berlangsung</div></div>
+  <div class="card"><div class="label">Menunggu persetujuan</div><div class="metric warn" id="nWait">–</div><div class="hint">{{ 'Perlu keputusan Anda' if role == 'manager' else 'Sedang ditinjau Manager' }}</div></div>
+  <div class="card"><div class="label">Berhasil</div><div class="metric ok" id="nOk">–</div><div class="hint">Kontrak baru terbentuk</div></div>
+  <div class="card"><div class="label">Gagal / dibatalkan</div><div class="metric bad" id="nFail">–</div><div class="hint">Tidak menghasilkan kontrak</div></div>
+</div>
+
+<div class="panel">
+  <div class="panelhead"><h2>{{ 'Negosiasi kontrak lisensi' if role == 'manager' else 'Tugas negosiasi saya' }}</h2>
+    {% if role == 'manager' %}<button class="btn primary" id="btnAdd">+ Buat negosiasi</button>{% endif %}</div>
+  <div class="toolbar">
+    <select id="fStatus"><option value="">Semua status</option><option value="ditugaskan">Ditugaskan</option>
+      <option value="berlangsung">Berlangsung</option><option value="menunggu persetujuan">Menunggu persetujuan</option>
+      <option value="berhasil">Berhasil</option><option value="gagal">Gagal</option><option value="dibatalkan">Dibatalkan</option></select>
+    <select id="fType"><option value="">Semua jenis</option><option value="perpanjangan">Perpanjangan</option><option value="pembelian baru">Pembelian baru</option></select>
+    {% if role == 'manager' %}<select id="fStaff"><option value="">Semua pegawai</option></select>{% endif %}
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>ID</th><th>Jenis</th><th>Kontrak / pemasok</th><th>Pegawai</th><th>Tenggat</th><th>Usulan hasil</th><th>Status</th><th>Aksi</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="8" class="empty">Memuat…</td></tr></tbody>
+  </table></div>
+  <div class="notice">Alur: <b>ditugaskan</b> → pegawai <b>Mulai</b> → <b>berlangsung</b> → pegawai <b>Kirim hasil</b>
+    → <b>menunggu persetujuan</b> → Manager <b>Setujui</b> (kontrak baru dibuat, kontrak lama tidak diubah, tagihan pembelian
+    lisensi disiapkan jika ada biaya) atau <b>Tolak</b> (kembali berlangsung). Hasil <b>gagal</b> menutup negosiasi.</div>
+</div>
+
+{% if role == 'manager' %}
+<div class="panel">
+  <div class="panelhead"><h2>Permintaan lisensi dari pengguna (CRM)</h2><small id="demandInfo">Bahan pertimbangan pembelian lisensi baru</small></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Judul</th><th>Artis</th><th>Negara</th><th class="num">Jumlah permintaan</th><th>Di katalog SCM</th></tr></thead>
+    <tbody id="tDemand"><tr><td colspan="5" class="empty">Memuat…</td></tr></tbody>
+  </table></div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/negotiations.js') }}"></script>{% endblock %}

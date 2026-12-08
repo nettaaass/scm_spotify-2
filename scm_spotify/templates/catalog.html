@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="panel">
+  <div class="panelhead"><h2>Katalog lagu</h2>{% if role == 'manager' %}<button class="btn primary" id="btnAdd">+ Tambah lagu</button>{% endif %}</div>
+  <div class="toolbar">
+    <div class="grow"><input id="q" placeholder="Cari judul, artis, album, atau ID lagu…"></div>
+    <select id="fSupplier"><option value="">Semua pemasok</option></select>
+    <select id="fCountry"></select>
+    <select id="fAvail"><option value="">Semua ketersediaan</option><option value="ya">Tersedia</option><option value="tidak">Tidak tersedia</option></select>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>ID lagu</th><th>Judul</th><th>Artis</th><th>Pemasok</th><th>Info lagu</th><th id="thAvail">Ketersediaan</th><th>Aksi</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="7" class="empty">Memuat…</td></tr></tbody>
+  </table></div>
+  <div class="notice">Lagu <b>tersedia</b> jika pemasoknya aktif dan ada kontrak lisensi yang masih berlaku untuk negara yang dipilih. Klik <b>Cek</b> untuk melihat alasan detail.</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/catalog.js') }}"></script>{% endblock %}

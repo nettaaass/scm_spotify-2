@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="cards c4">
+  <div class="card"><div class="label">Total pembelian lisensi</div><div class="metric" id="bTotal">–</div><div class="hint" id="bCount">–</div></div>
+  <div class="card"><div class="label">Belum diajukan</div><div class="metric warn" id="bPending">–</div><div class="hint" id="bPendingN">–</div></div>
+  <div class="card"><div class="label">Diajukan / diproses</div><div class="metric" id="bSubmitted">–</div><div class="hint" id="bSubmittedN">–</div></div>
+  <div class="card"><div class="label">Sudah dibayar</div><div class="metric ok" id="bPaid">–</div><div class="hint" id="bPaidN">–</div></div>
+</div>
+
+<div class="panel">
+  <div class="panelhead"><h2>Tagihan pembelian lisensi</h2>
+    {% if role == 'manager' %}<button class="btn primary" id="btnSubmitAll">Ajukan semua ke Keuangan</button>{% endif %}</div>
+  <div class="toolbar">
+    <select id="fStatus"><option value="">Semua status</option><option value="belum diajukan">Belum diajukan</option>
+      <option value="gagal kirim">Gagal kirim</option><option value="diajukan">Diajukan</option><option value="diproses">Diproses</option>
+      <option value="dibayar">Dibayar</option><option value="ditolak">Ditolak</option></select>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>ID</th><th>Negosiasi</th><th>Pemasok</th><th>Kontrak baru</th><th class="num">Nominal</th><th>Status pembayaran</th><th>Aksi</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="7" class="empty">Memuat…</td></tr></tbody>
+  </table></div>
+  <div class="notice">Tagihan dibuat otomatis saat Manager menyetujui negosiasi dengan biaya lisensi &gt; 0, lalu diajukan ke Keuangan lewat
+    <span class="mono">POST KEUANGAN_BASE_URL + KEUANGAN_LICENSE_PATH</span>. Keuangan memperbarui status lewat
+    <span class="mono">PUT /v1/pembelian-lisensi/{id}/status</span>. Pengajuan yang gagal tersimpan <b>gagal kirim</b> dan dapat dikirim ulang.
+    {% if mock_mode %}<br>Mode mock aktif: tombol <b>Simulasi bayar</b> membuat mock Keuangan memanggil endpoint status tersebut.{% endif %}</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/purchases.js') }}"></script>{% endblock %}

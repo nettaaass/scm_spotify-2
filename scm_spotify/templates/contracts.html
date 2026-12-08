@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="cards c4">
+  <div class="card"><div class="label">Aktif</div><div class="metric ok" id="cAct">–</div><div class="hint">Masih berlaku</div></div>
+  <div class="card"><div class="label">Hampir habis</div><div class="metric warn" id="cExp">–</div><div class="hint" id="cExpHint">Perlu perpanjangan</div></div>
+  <div class="card"><div class="label">Kedaluwarsa</div><div class="metric bad" id="cDead">–</div><div class="hint">Lagu tidak dapat diputar</div></div>
+  <div class="card"><div class="label">Negosiasi aktif</div><div class="metric" id="cNeg">–</div><div class="hint"><a href="/negotiations">Buka halaman negosiasi</a></div></div>
+</div>
+
+<div class="notice warnbox" id="notif" hidden style="margin:0 0 16px"></div>
+
+<div class="panel">
+  <div class="panelhead"><h2>Kontrak lisensi</h2>{% if role == 'manager' %}<button class="btn primary" id="btnAdd">+ Tambah kontrak</button>{% endif %}</div>
+  <div class="toolbar">
+    <div class="grow"><input id="q" placeholder="Cari ID kontrak, pemasok, atau wilayah…"></div>
+    <select id="fSupplier"><option value="">Semua pemasok</option></select>
+    <select id="fStatus"><option value="">Semua status</option><option value="aktif">Aktif</option>
+      <option value="hampir habis">Hampir habis</option><option value="kedaluwarsa">Kedaluwarsa</option><option value="belum berlaku">Belum berlaku</option></select>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>ID kontrak</th><th>Pemasok</th><th>Cakupan</th><th>Masa berlaku</th><th>Wilayah</th><th class="num">Tarif / putar</th><th>Status</th><th>Negosiasi terakhir</th><th>Aksi</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="9" class="empty">Memuat…</td></tr></tbody>
+  </table></div>
+  <div class="notice">Status dihitung otomatis dari tanggal hari ini. Kontrak <b>hampir habis</b> atau <b>kedaluwarsa</b> tanpa negosiasi
+    aktif muncul sebagai notifikasi Manager. {% if role == 'manager' %}Tombol <b>Buat negosiasi</b> menugaskan pegawai SCM
+    (status cuti dicek ke HRM) untuk menegosiasikan perpanjangan; kontrak baru dibuat setelah hasilnya Anda setujui.{% else %}
+    Hanya Manager yang dapat menambah, mengubah, atau menghapus kontrak.{% endif %}</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/contracts.js') }}"></script>{% endblock %}

@@ -1,0 +1,363 @@
+"""
+services/negotiation_service.py — Logika bisnis negosiasi kontrak lisensi.
+
+Alur status:
+  ditugaskan --(pegawai: mulai)--> berlangsung --(pegawai: kirim hasil sepakat)--> menunggu persetujuan
+                                         |                                              |
+                                         +--(pegawai: kirim hasil gagal)--> gagal       +--(manager: setujui)--> berhasil
+                                                                                        +--(manager: tolak)----> berlangsung
+  ditugaskan / berlangsung --(manager: batalkan)--> dibatalkan
+
+Saat disetujui: kontrak baru dibuat di tabel licenses (kontrak lama TIDAK diubah) dan,
+jika license_fee > 0, tagihan pembelian lisensi dibuat berstatus 'belum diajukan'.
+"""
+from datetime import timedelta
+
+from database.db import next_id
+from services import license_service as ls
+from services.integration_service import fetch_employees, log_activity
+from services.purchase_service import get_purchase
+
+TYPES = ("perpanjangan", "pembelian baru")
+ACTIVE = ("ditugaskan", "berlangsung", "menunggu persetujuan")
+
+
+class NegotiationError(Exception):
+    """Error dengan kode HTTP (422 validasi, 403 akses, 404, 409 urutan/konflik, 502 sistem lain)."""
+
+    def __init__(self, message, code=422, detail=None):
+        super().__init__(message)
+        self.code = code
+        self.detail = detail
+
+
+NEG_SELECT = """
+SELECT n.*, p.name AS supplier_name, s.title AS song_title,
+       ub.full_name AS assigned_by_name, ut.full_name AS assigned_to_name,
+       ut.hrm_employee_id AS assigned_to_employee_id,
+       l.end_date AS license_end_date, l.status AS license_status,
+       (SELECT b.id FROM license_purchases b WHERE b.negotiation_id = n.id) AS purchase_id,
+       (SELECT b.payment_status FROM license_purchases b WHERE b.negotiation_id = n.id) AS purchase_status
+FROM negotiations n
+JOIN suppliers p ON p.id = n.supplier_id
+LEFT JOIN songs s ON s.id = n.song_id
+JOIN users ub ON ub.id = n.assigned_by
+JOIN users ut ON ut.id = n.assigned_to
+LEFT JOIN licenses l ON l.id = n.license_id
+"""
+
+
+# ----------------------------------------------------------------- notifikasi
+def notify(db, user_id, ntype, ref_id, message, replace=True):
+    """Tambah notifikasi (tanpa commit). replace=True: notifikasi lama dengan kunci sama diganti
+    yang baru (belum dibaca), sehingga index unik tidak menahan pemberitahuan berikutnya."""
+    if not user_id:
+        return
+    verb = "INSERT OR REPLACE" if replace else "INSERT OR IGNORE"
+    db.execute(f"{verb} INTO notifications (user_id, type, ref_id, message) VALUES (?,?,?,?)",
+               (user_id, ntype, ref_id, message[:400]))
+
+
+def clear_contract_notifications(db, license_id):
+    if license_id:
+        db.execute("DELETE FROM notifications WHERE ref_id=? AND type IN ('kontrak hampir habis','kontrak kedaluwarsa')",
+                   (license_id,))
+
+
+# ----------------------------------------------------------------- baca
+def get_negotiation(db, nid):
+    r = db.execute(NEG_SELECT + " WHERE n.id=?", (nid,)).fetchone()
+    return dict(r) if r else None
+
+
+def list_negotiations(db, user, status=None, ntype=None, assigned_to=None):
+    sql, params = NEG_SELECT + " WHERE 1=1", []
+    if user["role"] != "manager":
+        sql += " AND n.assigned_to=?"
+        params.append(user["id"])
+    elif assigned_to:
+        sql += " AND (n.assigned_to=? OR ut.hrm_employee_id=?)"
+        params += [assigned_to, assigned_to]
+    if status:
+        sql += " AND n.status=?"
+        params.append(status)
+    if ntype:
+        sql += " AND n.type=?"
+        params.append(ntype)
+    sql += """ ORDER BY CASE n.status WHEN 'menunggu persetujuan' THEN 0 WHEN 'ditugaskan' THEN 1
+                 WHEN 'berlangsung' THEN 2 ELSE 3 END, n.created_at DESC, n.id DESC"""
+    return [dict(r) for r in db.execute(sql, params)]
+
+
+def detail(db, neg):
+    out = dict(neg)
+    lic_sql = """SELECT l.*, p.name AS supplier_name, s.title AS song_title FROM licenses l
+                 JOIN suppliers p ON p.id=l.supplier_id LEFT JOIN songs s ON s.id=l.song_id WHERE l.id=?"""
+    old = db.execute(lic_sql, (neg["license_id"],)).fetchone() if neg["license_id"] else None
+    new = db.execute(lic_sql, (neg["result_license_id"],)).fetchone() if neg["result_license_id"] else None
+    out["kontrak_lama"] = ls.enrich_license(old) if old else None
+    out["kontrak_hasil"] = ls.enrich_license(new) if new else None
+    out["pembelian_lisensi"] = get_purchase(db, neg["purchase_id"]) if neg.get("purchase_id") else None
+    return out
+
+
+def can_view(user, neg):
+    return user["role"] == "manager" or neg["assigned_to"] == user["id"]
+
+
+def _require(neg, nid):
+    if not neg:
+        raise NegotiationError(f"Negosiasi {nid} tidak ditemukan", 404)
+    return neg
+
+
+def _require_status(neg, allowed, action):
+    if neg["status"] not in allowed:
+        raise NegotiationError(
+            f"Negosiasi {neg['id']} berstatus '{neg['status']}', tidak dapat {action} "
+            f"(harus berstatus: {', '.join(allowed)})", 409)
+
+
+def _require_owner(user, neg):
+    if neg["assigned_to"] != user["id"]:
+        raise NegotiationError("Akses ditolak: hanya pegawai yang ditugaskan yang dapat mengerjakan negosiasi ini", 403)
+
+
+# ----------------------------------------------------------------- buat
+def _resolve_staff(db, value):
+    v = str(value or "").strip()
+    if not v:
+        raise NegotiationError("assigned_to (pegawai yang ditugaskan) wajib diisi", 422)
+    u = db.execute("SELECT * FROM users WHERE id=? OR hrm_employee_id=?", (v, v)).fetchone()
+    if not u or u["role"] != "pegawai" or not u["active"]:
+        raise NegotiationError(f"'{v}' bukan pegawai aktif yang memiliki akun SCM", 422)
+    return dict(u)
+
+
+def _check_not_on_leave(db, staff):
+    """Cek status pegawai di HRM. HRM tidak bisa dihubungi -> 502; pegawai cuti -> 409."""
+    ok, employees, error = fetch_employees(db)
+    if not ok:
+        raise NegotiationError(
+            f"Status cuti pegawai tidak dapat diperiksa karena HRM tidak dapat dihubungi ({error}). "
+            "Negosiasi belum dibuat, silakan coba lagi.", 502)
+    emp = next((e for e in employees if e["id_pegawai"] == staff["hrm_employee_id"]), None)
+    if emp and emp["status"] == "cuti":
+        raise NegotiationError(
+            f"{staff['full_name']} ({staff['hrm_employee_id']}) sedang cuti menurut HRM, pilih pegawai lain", 409)
+
+
+def create(db, user, body):
+    ntype = str(body.get("type") or body.get("jenis") or "").strip().lower()
+    if ntype not in TYPES:
+        raise NegotiationError("type wajib 'perpanjangan' atau 'pembelian baru'", 422)
+
+    license_id = str(body.get("license_id") or "").strip() or None
+    lic = None
+    if license_id:
+        lic = db.execute("SELECT * FROM licenses WHERE id=?", (license_id,)).fetchone()
+        if not lic:
+            raise NegotiationError(f"Kontrak {license_id} tidak ditemukan", 404)
+    if ntype == "perpanjangan":
+        if not lic:
+            raise NegotiationError("license_id wajib diisi untuk negosiasi perpanjangan", 422)
+        supplier_id, song_id = lic["supplier_id"], lic["song_id"]
+    elif lic:
+        supplier_id, song_id = lic["supplier_id"], lic["song_id"]
+    else:
+        supplier_id = str(body.get("supplier_id") or "").strip()
+        song_id = str(body.get("song_id") or "").strip() or None
+        if not supplier_id:
+            raise NegotiationError("supplier_id wajib diisi untuk pembelian baru", 422)
+        if not db.execute("SELECT 1 FROM suppliers WHERE id=?", (supplier_id,)).fetchone():
+            raise NegotiationError(f"Pemasok {supplier_id} tidak ditemukan", 422)
+        if song_id:
+            s = db.execute("SELECT supplier_id FROM songs WHERE id=?", (song_id,)).fetchone()
+            if not s:
+                raise NegotiationError(f"Lagu {song_id} tidak ditemukan", 422)
+            if s["supplier_id"] != supplier_id:
+                raise NegotiationError("Lagu yang dipilih bukan milik pemasok tersebut", 422)
+
+    try:
+        due = ls.parse_date(body.get("due_date"), "Tenggat (due_date)")
+    except ValueError as e:
+        raise NegotiationError(str(e), 422) from None
+    if due < ls.today():
+        raise NegotiationError("Tenggat tidak boleh sebelum hari ini", 422)
+
+    staff = _resolve_staff(db, body.get("assigned_to"))
+
+    if license_id:
+        active = db.execute(
+            f"SELECT id, status FROM negotiations WHERE license_id=? AND status IN ({','.join('?' * len(ACTIVE))})",
+            (license_id, *ACTIVE)).fetchone()
+        if active:
+            raise NegotiationError(
+                f"Kontrak {license_id} sudah memiliki negosiasi aktif {active['id']} ({active['status']})", 409)
+
+    _check_not_on_leave(db, staff)
+
+    nid = next_id(db, "negotiations", "NEG-", 4)
+    db.execute("""INSERT INTO negotiations (id, type, license_id, supplier_id, song_id, assigned_by, assigned_to, due_date)
+                  VALUES (?,?,?,?,?,?,?,?)""",
+               (nid, ntype, license_id, supplier_id, song_id, user["id"], staff["id"], due.isoformat()))
+    sup_name = db.execute("SELECT name FROM suppliers WHERE id=?", (supplier_id,)).fetchone()["name"]
+    target = f"kontrak {license_id}" if license_id else f"lisensi baru {sup_name}" + (f" ({song_id})" if song_id else "")
+    notify(db, staff["id"], "tugas negosiasi", nid,
+           f"Anda ditugaskan negosiasi {ntype} {target} oleh {user['full_name']}, tenggat {due.isoformat()}.")
+    clear_contract_notifications(db, license_id)
+    db.commit()
+    log_activity(db, "negosiasi", f"Negosiasi {nid} ({ntype} {target}) ditugaskan ke {staff['full_name']}")
+    return get_negotiation(db, nid)
+
+
+# ----------------------------------------------------------------- alur pegawai
+def start(db, user, nid):
+    neg = _require(get_negotiation(db, nid), nid)
+    _require_owner(user, neg)
+    _require_status(neg, ("ditugaskan",), "dimulai")
+    db.execute("""UPDATE negotiations SET status='berlangsung', started_at=datetime('now','localtime'),
+                  updated_at=datetime('now','localtime') WHERE id=?""", (nid,))
+    db.commit()
+    log_activity(db, "negosiasi", f"{user['full_name']} memulai negosiasi {nid}")
+    return get_negotiation(db, nid)
+
+
+def _proposal(db, neg, body):
+    """Validasi usulan hasil 'sepakat'. Untuk perpanjangan, nilai kosong diisi dari kontrak lama."""
+    old = None
+    if neg["license_id"]:
+        old = dict(db.execute("SELECT * FROM licenses WHERE id=?", (neg["license_id"],)).fetchone())
+    start_raw = body.get("proposed_start_date")
+    if not start_raw and old and neg["type"] == "perpanjangan":
+        start_raw = (ls.parse_date(old["end_date"]) + timedelta(days=1)).isoformat()
+    terr_raw = body.get("proposed_territories")
+    if not terr_raw and old:
+        terr_raw = old["territories"]
+    rate_raw = body.get("proposed_rate")
+    if rate_raw in (None, "") and old:
+        rate_raw = old["royalty_rate"]
+    try:
+        fee = float(body.get("license_fee") if body.get("license_fee") not in (None, "") else 0)
+    except (TypeError, ValueError):
+        raise ValueError("license_fee harus berupa angka") from None
+    if fee < 0:
+        raise ValueError("license_fee tidak boleh negatif")
+    payload = {"supplier_id": neg["supplier_id"], "song_id": neg["song_id"], "start_date": start_raw,
+               "end_date": body.get("proposed_end_date"), "territories": terr_raw, "royalty_rate": rate_raw}
+    # pakai validasi kontrak yang sudah ada (tanggal, tarif, wilayah, tumpang tindih)
+    clean = ls.validate_license_payload(db, payload)
+    return clean, round(fee, 2)
+
+
+def submit_result(db, user, nid, body):
+    neg = _require(get_negotiation(db, nid), nid)
+    _require_owner(user, neg)
+    _require_status(neg, ("berlangsung",), "dikirim hasilnya")
+    hasil = str(body.get("hasil") or "").strip().lower()
+    notes = str(body.get("result_notes") or "").strip()[:1000] or None
+    if hasil == "sepakat":
+        try:
+            clean, fee = _proposal(db, neg, body)
+        except LookupError as e:
+            raise NegotiationError(str(e), 409) from None
+        except ValueError as e:
+            raise NegotiationError(str(e), 422) from None
+        db.execute("""UPDATE negotiations SET status='menunggu persetujuan', proposed_start_date=?, proposed_end_date=?,
+                      proposed_territories=?, proposed_rate=?, license_fee=?, result_notes=?,
+                      submitted_at=datetime('now','localtime'), updated_at=datetime('now','localtime') WHERE id=?""",
+                   (clean["start_date"], clean["end_date"], clean["territories"], clean["royalty_rate"], fee, notes, nid))
+        msg = (f"{user['full_name']} mengirim hasil SEPAKAT negosiasi {nid}: {clean['start_date']} s/d "
+               f"{clean['end_date']}, wilayah {clean['territories']}, tarif Rp{clean['royalty_rate']:g}, "
+               f"biaya lisensi Rp{fee:,.0f}. Menunggu persetujuan Anda.".replace(",", "."))
+    elif hasil == "gagal":
+        if not notes:
+            raise NegotiationError("result_notes (alasan kegagalan) wajib diisi untuk hasil gagal", 422)
+        db.execute("""UPDATE negotiations SET status='gagal', result_notes=?, submitted_at=datetime('now','localtime'),
+                      decided_at=datetime('now','localtime'), updated_at=datetime('now','localtime') WHERE id=?""",
+                   (notes, nid))
+        msg = f"{user['full_name']} melaporkan negosiasi {nid} GAGAL: {notes}"
+    else:
+        raise NegotiationError("Field 'hasil' wajib 'sepakat' atau 'gagal'", 422)
+    notify(db, neg["assigned_by"], "hasil negosiasi", nid, msg)
+    db.commit()
+    log_activity(db, "negosiasi", f"Hasil negosiasi {nid} dikirim: {hasil}")
+    if hasil == "gagal":
+        ls.sync_contract_notifications(db)  # kontrak kembali perlu ditindaklanjuti Manager
+    return get_negotiation(db, nid)
+
+
+# ----------------------------------------------------------------- keputusan manager
+def approve(db, user, nid):
+    neg = _require(get_negotiation(db, nid), nid)
+    _require_status(neg, ("menunggu persetujuan",), "disetujui")
+    payload = {"supplier_id": neg["supplier_id"], "song_id": neg["song_id"],
+               "start_date": neg["proposed_start_date"], "end_date": neg["proposed_end_date"],
+               "territories": neg["proposed_territories"], "royalty_rate": neg["proposed_rate"]}
+    if neg["type"] == "perpanjangan":
+        if not payload["start_date"]:
+            old_end = db.execute("SELECT end_date FROM licenses WHERE id=?", (neg["license_id"],)).fetchone()["end_date"]
+            payload["start_date"] = (ls.parse_date(old_end) + timedelta(days=1)).isoformat()
+        payload["notes"] = f"Perpanjangan {neg['license_id']} ({nid})"
+    else:
+        payload["notes"] = f"Pembelian lisensi baru ({nid})"
+    try:
+        clean = ls.validate_license_payload(db, payload)
+    except LookupError as e:
+        raise NegotiationError(str(e), 409) from None
+    except ValueError as e:
+        raise NegotiationError(f"Usulan kontrak tidak valid: {e}", 422) from None
+
+    purchase_id = None
+    try:  # satu transaksi: kontrak baru + status negosiasi + tagihan + notifikasi
+        lid = next_id(db, "licenses", "LIC-", 3)
+        db.execute(f"INSERT INTO licenses (id,{','.join(clean)}) VALUES (?{',?' * len(clean)})", [lid, *clean.values()])
+        db.execute("""UPDATE negotiations SET status='berhasil', result_license_id=?, decided_at=datetime('now','localtime'),
+                      updated_at=datetime('now','localtime') WHERE id=?""", (lid, nid))
+        if (neg["license_fee"] or 0) > 0:
+            purchase_id = next_id(db, "license_purchases", "BLI-", 4)
+            db.execute("""INSERT INTO license_purchases (id, negotiation_id, license_id, supplier_id, amount, notes)
+                          VALUES (?,?,?,?,?,?)""",
+                       (purchase_id, nid, lid, neg["supplier_id"], neg["license_fee"],
+                        f"Biaya lisensi hasil negosiasi {nid}"))
+        notify(db, neg["assigned_to"], "hasil negosiasi", nid,
+               f"Hasil negosiasi {nid} DISETUJUI oleh {user['full_name']}. Kontrak baru {lid} dibuat"
+               + (f", tagihan {purchase_id} disiapkan." if purchase_id else "."))
+        clear_contract_notifications(db, neg["license_id"])
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    log_activity(db, "negosiasi", f"Negosiasi {nid} disetujui: kontrak baru {lid}"
+                 + (f", pembelian lisensi {purchase_id} Rp{neg['license_fee']:,.0f}".replace(",", ".") if purchase_id else ""))
+    return get_negotiation(db, nid)
+
+
+def reject(db, user, nid, reason):
+    neg = _require(get_negotiation(db, nid), nid)
+    _require_status(neg, ("menunggu persetujuan",), "ditolak")
+    reason = str(reason or "").strip()[:1000]
+    if not reason:
+        raise NegotiationError("Alasan penolakan wajib diisi (field 'alasan')", 422)
+    db.execute("""UPDATE negotiations SET status='berlangsung', result_notes=?, updated_at=datetime('now','localtime')
+                  WHERE id=?""", (f"Ditolak Manager: {reason}", nid))
+    notify(db, neg["assigned_to"], "hasil negosiasi", nid,
+           f"Hasil negosiasi {nid} DITOLAK oleh {user['full_name']}: {reason}. Silakan lanjutkan negosiasi.")
+    db.commit()
+    log_activity(db, "negosiasi", f"Hasil negosiasi {nid} ditolak Manager, kembali berlangsung")
+    return get_negotiation(db, nid)
+
+
+def cancel(db, user, nid, reason=None):
+    neg = _require(get_negotiation(db, nid), nid)
+    _require_status(neg, ("ditugaskan", "berlangsung"), "dibatalkan")
+    reason = str(reason or "").strip()[:1000] or None
+    db.execute("""UPDATE negotiations SET status='dibatalkan', result_notes=COALESCE(?, result_notes),
+                  decided_at=datetime('now','localtime'), updated_at=datetime('now','localtime') WHERE id=?""",
+               (f"Dibatalkan Manager: {reason}" if reason else None, nid))
+    notify(db, neg["assigned_to"], "info", nid,
+           f"Negosiasi {nid} dibatalkan oleh {user['full_name']}" + (f": {reason}" if reason else "."))
+    db.commit()
+    log_activity(db, "negosiasi", f"Negosiasi {nid} dibatalkan")
+    ls.sync_contract_notifications(db)
+    return get_negotiation(db, nid)
