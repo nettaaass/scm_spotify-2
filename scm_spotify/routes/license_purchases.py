@@ -5,7 +5,7 @@ Prefix: /api/license-purchases
 from flask import Blueprint, request
 
 from database.db import get_db, rows
-from routes.common import err, login_or_token_required, ok, require_role
+from routes.common import err, finance_pdf, login_or_token_required, ok, require_role
 from services.integration_service import SUBMITTABLE, submit_license_purchase
 from services.purchase_service import PURCHASE_SELECT, get_purchase, summary
 
@@ -31,6 +31,13 @@ def list_purchases():
 def get_one(pid):
     p = get_purchase(get_db(), pid)
     return ok(p) if p else err(f"Pembelian lisensi {pid} tidak ditemukan", 404)
+
+
+@bp.get("/<pid>/pdf")
+@login_or_token_required
+def purchase_pdf(pid):
+    """PDF dari Keuangan: GET {KEUANGAN}/v1/pembelian-lisensi/{id}/pdf."""
+    return finance_pdf("Pembelian lisensi", get_purchase(get_db(), pid), pid, "KEUANGAN_LICENSE_PATH")
 
 
 @bp.post("/<pid>/submit")

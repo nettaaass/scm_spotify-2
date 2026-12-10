@@ -183,6 +183,52 @@ def call_external(db, system, method, base_url, path, payload=None):
     return ok, resp.status_code, body, None if ok else f"HTTP {resp.status_code}: {str(body)[:200]}"
 
 
+def download_file(db, system, path):
+    """GET file (mis. PDF) dari sistem lain dengan autentikasi yang sama seperti call_external
+    (OAuth + minta token baru sekali saat 401, atau token statis). Body tidak dipotong.
+    Return (bytes|None, content_type|None, error|None). Dicatat di Log API tanpa isi file."""
+    cfg = current_app.config
+    base_url = cfg.get(f"{SYSTEM_PREFIX[system]}_BASE_URL")
+    if not base_url:
+        msg = f"URL {system} belum dikonfigurasi di .env"
+        log_api(db, "KELUAR", "SCM", system, path, "GET", None, msg)
+        return None, None, msg
+    auth = _auth_cfg(system)
+    use_oauth = bool(auth["client_secret"])
+    url = _join(base_url, path)
+
+    def get(fresh=False):
+        if use_oauth:
+            token, token_err = _oauth_token(db, system, base_url, auth, fresh=fresh)
+            if not token:
+                return None, 0, token_err
+        else:
+            token = auth["api_token"]
+        headers = {**_headers(token, use_oauth), "Accept": "application/pdf, application/json"}
+        headers.pop("Content-Type", None)
+        t0 = time.time()
+        try:
+            r = requests.get(url, headers=headers, timeout=cfg["HTTP_TIMEOUT"])
+            return r, int((time.time() - t0) * 1000), None
+        except requests.RequestException as e:
+            return None, int((time.time() - t0) * 1000), f"Tidak dapat terhubung ke {system}: {e.__class__.__name__}"
+
+    resp, ms, error = get()
+    if use_oauth and resp is not None and resp.status_code == 401:
+        log_api(db, "KELUAR", "SCM", system, path, "GET", 401, "Token OAuth ditolak, meminta token baru", ms)
+        resp, ms, error = get(fresh=True)
+    if resp is None:
+        log_api(db, "KELUAR", "SCM", system, path, "GET", None, error, ms)
+        return None, None, error
+    ctype = resp.headers.get("Content-Type", "")
+    if resp.status_code == 200 and resp.content:
+        log_api(db, "KELUAR", "SCM", system, path, "GET", 200, f"Unduh file ({len(resp.content) // 1024 + 1} KB)", ms)
+        return resp.content, ctype.split(";")[0] or "application/octet-stream", None
+    detail = str(_body(resp))[:200]
+    log_api(db, "KELUAR", "SCM", system, path, "GET", resp.status_code, f"Ditolak: {detail}", ms)
+    return None, None, f"HTTP {resp.status_code}: {detail}"
+
+
 def _pick(body, *keys):
     """Ambil referensi dari respons sistem lain (format respons bisa berbeda-beda)."""
     if not isinstance(body, dict):

@@ -25,6 +25,8 @@ async function load() {
 
   $("#tbody").innerHTML = cache.length ? cache.map(r => {
     let act = `<button class="btn sm" data-detail="${esc(r.id)}">Detail</button>`;
+    if (PDF_STATUSES.includes(r.payment_status))
+      act = `<button class="btn sm" data-pdf="${esc(r.id)}" title="${PDF_TITLE}">Unduh PDF</button>` + act;
     if (window.SCM.isManager && CAN_SUBMIT.includes(r.payment_status))
       act = `<button class="btn sm primary" data-submit="${esc(r.id)}">${r.payment_status === "belum diajukan" ? "Ajukan" : "Kirim ulang"}</button>` + act;
     if (window.SCM.mock && window.SCM.isManager && ["diajukan", "diproses"].includes(r.payment_status))
@@ -45,6 +47,7 @@ async function load() {
   });
   $$("[data-pay]").forEach(b => b.onclick = () => pay(b.dataset.pay));
   $$("[data-detail]").forEach(b => b.onclick = () => detail(cache.find(r => r.id === b.dataset.detail)));
+  $$("[data-pdf]").forEach(b => b.onclick = () => downloadPdf(`/api/royalties/${encodeURIComponent(b.dataset.pdf)}/pdf`, `${b.dataset.pdf}.pdf`, b));
 }
 
 function detail(r) {
@@ -60,7 +63,9 @@ function detail(r) {
       <tr><td>Ref. Keuangan / pembayaran</td><td class="mono">${esc(r.finance_ref || "—")} / ${esc(r.payment_ref || "—")}</td></tr>
       <tr><td>Diajukan / dibayar</td><td>${fmtTime(r.submitted_at)} / ${fmtTime(r.paid_at)}</td></tr>
       <tr><td>Percobaan kirim</td><td>${r.submit_attempts}${r.last_error ? " · " + esc(r.last_error) : ""}</td></tr>
+      ${pdfDetailRow(`/api/royalties/${encodeURIComponent(r.id)}/pdf`, r.payment_status)}
     </table></div>`});
+  bindPdfDetail(`/api/royalties/${encodeURIComponent(r.id)}/pdf`, `${r.id}.pdf`);
 }
 
 function pay(id) {

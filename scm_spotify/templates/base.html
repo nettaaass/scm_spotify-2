@@ -80,7 +80,7 @@
   </form>
 </div></div>
 <div id="toasts"></div>
-<script>window.SCM = {mock: {{ 'true' if mock_mode else 'false' }}, role: {{ (role or '')|tojson }},
+<script>window.SCM = {mock: {{ 'true' if mock_mode else 'false' }}, hrmAssign: {{ 'true' if hrm_assign else 'false' }}, role: {{ (role or '')|tojson }},
   userId: {{ (user.id if user else '')|tojson }}, name: {{ (user.full_name if user else '')|tojson }}};
   window.SCM.isManager = window.SCM.role === "manager";</script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>

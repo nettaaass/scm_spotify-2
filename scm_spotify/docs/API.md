@@ -444,7 +444,7 @@ Siklus: `ditugaskan → berlangsung → menunggu persetujuan → berhasil`; caba
 | Metode | Endpoint | Akses | Keterangan |
 |---|---|---|---|
 | GET | `/api/negotiations` | semua | Filter `status`, `type`, `assigned_to` (USR-/EMP-). Pegawai hanya miliknya |
-| POST | `/api/negotiations` | manager | Buat & tugaskan |
+| POST | `/api/negotiations` | manager | Buat & tugaskan (pegawai dipilih HRM jika `HRM_TASK_PATH` diisi) |
 | GET | `/api/negotiations/{id}` | sesuai akses | Detail + `kontrak_lama`, `kontrak_hasil`, `pembelian_lisensi` |
 | POST | `/api/negotiations/{id}/start` | pegawai pemilik | `ditugaskan → berlangsung` |
 | POST | `/api/negotiations/{id}/result` | pegawai pemilik | Kirim hasil `sepakat` / `gagal` |
@@ -494,21 +494,28 @@ wilayah & tarif sama). Usulan divalidasi dengan aturan kontrak (tanggal, tarif, 
 `licenses` (kontrak lama **tidak diubah**; notes `"Perpanjangan LIC-003 (NEG-0002)"`), negosiasi `berhasil` dengan
 `result_license_id`, dan bila `license_fee > 0` dibuat `license_purchases` berstatus `belum diajukan`.
 
-**Tugas di HRM.** Saat negosiasi dibuat, SCM mencatatnya sebagai tugas di HRM supaya masuk KPI:
+**Tugas di HRM (HRM memilih pengerja).** Sesuai kesepakatan dengan HRM, saat negosiasi dibuat SCM mengirim tugas
+ke HRM, dan **HRM yang memilih pegawainya** (karyawan LIS aktif dengan tugas terbuka paling sedikit; manager dan
+pegawai cuti tidak pernah dipilih). Negosiasi lalu ditugaskan ke akun SCM milik karyawan tersebut; field
+`assigned_to` dari Manager diabaikan selama `HRM_TASK_PATH` diisi:
 ```json
 POST {HRM_BASE_URL}/v1/tugas
 { "ref": "NEG-0003", "dari": "scm", "divisi": "LIS", "tenggat": "2026-12-17",
   "judul": "Negosiasi perpanjangan kontrak LIC-003 (Sora Sound Label)" }
 ```
-- `tugas_id` dan karyawan yang dipilih HRM disimpan (`hrm_task_id`, `hrm_task_employee_id`). Jika HRM memilih
-  karyawan yang berbeda dengan penugasan di SCM, detail negosiasi menampilkan peringatan.
-- Jawaban `409` (ref sudah ada) dianggap berhasil. Jika HRM tidak dapat dihubungi, negosiasi **tetap dibuat**;
-  error disimpan di `hrm_task_error` dan pencatatan dicoba ulang pada langkah berikutnya.
-- Jika `HRM_TASK_STATUS_PATH` diisi, SCM juga memajukan status tugas di HRM: Mulai → `dikerjakan`;
-  disetujui → `selesai` (`hasil: berhasil`); hasil gagal → `selesai` (`hasil: gagal`); dibatalkan →
-  `selesai` (`hasil: dibatalkan`). Jika kosong, petugas HR memajukan status di HRM secara manual.
-- Siapa yang memilih pengerja dan pengecualian manager LIS masih menunggu kesepakatan dengan HRM
-  (lihat `docs/USULAN_UNTUK_HRM.md`). Saat ini Manager SCM tetap memilih pegawai.
+- `tugas_id` dan karyawan pilihan HRM disimpan (`hrm_task_id`, `hrm_task_employee_id`); detail negosiasi
+  menampilkan status tugas live dari `GET /v1/tugas/{id}`.
+- HRM tidak dapat dihubungi / divisi LIS tidak punya pegawai aktif → `502`, negosiasi **tidak** dibuat.
+- Karyawan pilihan HRM belum punya akun pegawai SCM yang aktif → `409`; tugas di HRM langsung dibatalkan
+  (`selesai`, `hasil: dibatalkan`) agar tidak menggantung. Hubungkan akun lewat `DEMO_HRM_IDS`.
+- Jika `ref` sudah dipakai tugas lama di HRM (mis. hanya SCM yang di-reset), SCM mencoba ulang dengan
+  `NEG-xxxx-2`, `-3`, dst.
+- Status tugas dimajukan SCM lewat `PUT {HRM_BASE_URL}/v1/tugas/{id}/status` (`HRM_TASK_STATUS_PATH`):
+  Mulai → `dikerjakan`; disetujui → `selesai` (`hasil: berhasil`, `catatan: "Kontrak baru LIC-…"`); hasil gagal →
+  `selesai` (`hasil: gagal`); dibatalkan → `selesai` (`hasil: dibatalkan`). Jawaban `409` (status sama/mundur)
+  dianggap berhasil. Langkah ini tidak menggagalkan alur negosiasi; error disimpan di `hrm_task_error`.
+- Tombol status untuk tugas dari SCM sudah dihilangkan di HRM, jadi status hanya berubah lewat SCM.
+- Jika `HRM_TASK_PATH` dikosongkan, Manager SCM memilih pegawai sendiri (cek cuti lewat `GET /v1/karyawan`).
 ```json
 { "status": "sukses", "pesan": "Negosiasi NEG-0002 disetujui, kontrak baru LIC-008 dibuat dan tagihan pembelian lisensi BLI-0001 disiapkan",
   "data": { "id": "NEG-0002", "status": "berhasil", "result_license_id": "LIC-008",
@@ -545,8 +552,25 @@ Jika `CRM_DEMAND_PATH` dikosongkan, CRM tidak dipanggil sama sekali:
 |---|---|---|---|
 | GET | `/api/license-purchases` | semua | Filter `status`, `supplier_id` + `ringkasan` per status |
 | GET | `/api/license-purchases/{id}` | semua | Detail |
+| GET | `/api/license-purchases/{id}/pdf` | semua | PDF dari Keuangan (lihat 5.4a) |
 | POST | `/api/license-purchases/{id}/submit` | manager | Ajukan / kirim ulang ke Keuangan |
 | POST | `/api/license-purchases/submit-pending` | manager | Ajukan semua yang `belum diajukan`/`gagal kirim`/`ditolak` |
+
+### 5.4a Unduh PDF tagihan dari Keuangan
+Tombol **Unduh PDF** di halaman Royalti dan Pembelian lisensi (tabel dan rincian) untuk tagihan berstatus
+`diajukan`, `diproses`, atau `dibayar`. SCM mengambil file dari Keuangan dengan login yang sama seperti
+pengajuan tagihan (OAuth / token), lalu meneruskannya ke browser:
+
+| Endpoint SCM | Diteruskan ke Keuangan |
+|---|---|
+| `GET /api/royalties/{id}/pdf` | `GET {KEUANGAN_BASE_URL}{KEUANGAN_ROYALTY_PATH}/{id}/pdf` |
+| `GET /api/license-purchases/{id}/pdf` | `GET {KEUANGAN_BASE_URL}{KEUANGAN_LICENSE_PATH}/{id}/pdf` |
+
+- Isi PDF dari Keuangan: **voucher utang** sebelum dibayar, **bukti pembayaran** setelah dibayar.
+- `200` file PDF (`attachment`); tambah `?lihat=1` untuk membuka di browser (`inline`).
+- `409` tagihan belum diajukan / gagal kirim; `404` data tidak ada di SCM; `502` Keuangan menolak atau
+  tidak dapat dihubungi (pesan error Keuangan ikut ditampilkan).
+- Setiap unduhan tercatat di Log API (tanpa isi file).
 
 ### 5.5 Cuti (HRM) & gaji (Keuangan)
 SCM **tidak menyimpan** data cuti/gaji. Semua memakai `hrm_employee_id` pengguna yang login; sistem tujuan gagal → `502`.
@@ -604,6 +628,7 @@ muncul lagi jika negosiasinya gagal/dibatalkan.
 | GET/PUT/DELETE | `/api/licenses/{id}` | Detail / ubah / hapus |
 | GET | `/api/licenses/notifications` | Lihat 5.6 |
 | GET | `/api/royalties` | List (`period`, `status`, `supplier_id`) + ringkasan |
+| GET | `/api/royalties/{id}/pdf` | PDF voucher utang / bukti pembayaran dari Keuangan (lihat 5.4a) |
 | POST | `/api/royalties/{id}/submit` | Ajukan / kirim ulang ke Keuangan |
 | POST | `/api/royalties/submit-pending` | Ajukan semua yang belum/gagal |
 | GET | `/api/playbacks` | Data rekap pemutaran mentah |
@@ -653,4 +678,5 @@ Mock hanya untuk uji internal, data cuti & tagihan disimpan di memori (hilang sa
 | POST / GET | `/mock/keuangan/v1/pembelian-lisensi` | Terima / lihat tagihan pembelian lisensi |
 | POST | `/mock/keuangan/bayar-lisensi/{id}` | Mock Keuangan memanggil `PUT /v1/pembelian-lisensi/{id}/status` |
 | GET | `/mock/keuangan/v1/gaji?id_pegawai=EMP-011` | Gaji 3 periode terakhir (angka contoh) |
+| GET | `/mock/keuangan/v1/royalti/{id}/pdf`, `/mock/keuangan/v1/pembelian-lisensi/{id}/pdf` | PDF contoh: voucher utang, atau bukti pembayaran setelah simulasi bayar |
 | POST | `/mock/{hrm,keuangan}/fail?on=1` | Mode gagal (respons 503) untuk semua endpoint mock sistem tsb; `on=0` untuk normal |

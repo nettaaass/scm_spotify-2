@@ -11,10 +11,14 @@ Alur status:
 Saat disetujui: kontrak baru dibuat di tabel licenses (kontrak lama TIDAK diubah) dan,
 jika license_fee > 0, tagihan pembelian lisensi dibuat berstatus 'belum diajukan'.
 
-Integrasi HRM (tugas): saat negosiasi dibuat, SCM mencatat tugas di HRM (POST /v1/tugas, ref = NEG-xxxx)
-agar masuk KPI. Jika HRM_TASK_STATUS_PATH diisi, status tugas di HRM ikut dimajukan saat negosiasi
-dimulai / berhasil / gagal / dibatalkan. Kegagalan HRM tidak menggagalkan alur negosiasi (dicoba ulang
-pada langkah berikutnya, error disimpan di hrm_task_error).
+Integrasi HRM (tugas), sesuai kesepakatan dengan HRM (Kelompok 10):
+- Jika HRM_TASK_PATH diisi, HRM yang memilih pengerja. Saat negosiasi dibuat, SCM mengirim POST /v1/tugas
+  (ref = NEG-xxxx) dan menugaskan negosiasi ke akun SCM milik karyawan pilihan HRM. HRM tidak pernah memilih
+  manager atau pegawai yang cuti. HRM tidak dapat dihubungi -> negosiasi tidak dibuat (502).
+- Status tugas di HRM dimajukan oleh SCM (HRM_TASK_STATUS_PATH): mulai -> dikerjakan; berhasil / gagal /
+  dibatalkan -> selesai + hasil. Kegagalan langkah ini tidak menggagalkan alur negosiasi (dicoba ulang,
+  error disimpan di hrm_task_error).
+- Jika HRM_TASK_PATH kosong, Manager SCM memilih pegawai sendiri (cek cuti lewat GET /v1/karyawan).
 """
 from datetime import timedelta
 
@@ -243,8 +247,6 @@ def create(db, user, body):
     if due < ls.today():
         raise NegotiationError("Tenggat tidak boleh sebelum hari ini", 422)
 
-    staff = _resolve_staff(db, body.get("assigned_to"))
-
     if license_id:
         active = db.execute(
             f"SELECT id, status FROM negotiations WHERE license_id=? AND status IN ({','.join('?' * len(ACTIVE))})",
@@ -253,20 +255,52 @@ def create(db, user, body):
             raise NegotiationError(
                 f"Kontrak {license_id} sudah memiliki negosiasi aktif {active['id']} ({active['status']})", 409)
 
-    _check_not_on_leave(db, staff)
-
     nid = next_id(db, "negotiations", "NEG-", 4)
-    db.execute("""INSERT INTO negotiations (id, type, license_id, supplier_id, song_id, assigned_by, assigned_to, due_date)
-                  VALUES (?,?,?,?,?,?,?,?)""",
-               (nid, ntype, license_id, supplier_id, song_id, user["id"], staff["id"], due.isoformat()))
     sup_name = db.execute("SELECT name FROM suppliers WHERE id=?", (supplier_id,)).fetchone()["name"]
     target = f"kontrak {license_id}" if license_id else f"lisensi baru {sup_name}" + (f" ({song_id})" if song_id else "")
+    task = None
+    if hrm_task_enabled():
+        title = f"Negosiasi {ntype} {'kontrak ' + license_id if license_id else 'lisensi baru'} ({sup_name})"
+        staff, task = _assign_via_hrm(db, nid, title, due.isoformat())
+    else:
+        staff = _resolve_staff(db, body.get("assigned_to"))
+        _check_not_on_leave(db, staff)
+
+    db.execute("""INSERT INTO negotiations (id, type, license_id, supplier_id, song_id, assigned_by, assigned_to, due_date,
+                                           hrm_task_id, hrm_task_employee_id)
+                  VALUES (?,?,?,?,?,?,?,?,?,?)""",
+               (nid, ntype, license_id, supplier_id, song_id, user["id"], staff["id"], due.isoformat(),
+                task and task["tugas_id"], task and task["karyawan_id"]))
     notify(db, staff["id"], "tugas negosiasi", nid,
            f"Anda ditugaskan negosiasi {ntype} {target} oleh {user['full_name']}, tenggat {due.isoformat()}.")
     clear_contract_notifications(db, license_id)
     db.commit()
-    log_activity(db, "negosiasi", f"Negosiasi {nid} ({ntype} {target}) ditugaskan ke {staff['full_name']}")
-    return ensure_hrm_task(db, nid)
+    log_activity(db, "negosiasi", f"Negosiasi {nid} ({ntype} {target}) ditugaskan ke {staff['full_name']}"
+                 + (f" (dipilih HRM, tugas {task['tugas_id']})" if task else ""))
+    return get_negotiation(db, nid)
+
+
+def _assign_via_hrm(db, nid, title, due):
+    """Minta HRM memilih pengerja (POST /v1/tugas), lalu cari akun pegawai SCM-nya. Return (staff, task)."""
+    ref = nid
+    for attempt in range(2, 7):
+        ok, task, error = create_hrm_task(db, ref, title, due)
+        if not ok:
+            raise NegotiationError(f"HRM tidak dapat menugaskan pegawai ({error}). Negosiasi belum dibuat, "
+                                   "silakan coba lagi.", 502)
+        if task["karyawan_id"]:
+            break
+        # 409 tanpa karyawan_id: ref ini sudah dipakai tugas lama di HRM (mis. setelah reset demo SCM saja)
+        ref = f"{nid}-{attempt}"
+    else:
+        raise NegotiationError(f"Nomor {nid} sudah dipakai tugas lama di HRM. Reset data demo HRM juga, lalu coba lagi.", 409)
+    row = db.execute("SELECT * FROM users WHERE hrm_employee_id=?", (task["karyawan_id"],)).fetchone()
+    if not row or row["role"] != "pegawai" or not row["active"]:
+        reason = f"Karyawan {task['karyawan_id']} pilihan HRM belum punya akun pegawai SCM yang aktif"
+        update_hrm_task_status(db, task["tugas_id"], "selesai", "dibatalkan", reason)  # jangan biarkan tugas menggantung
+        raise NegotiationError(f"{reason}. Tugas {task['tugas_id']} di HRM dibatalkan; hubungkan akun lewat "
+                               "DEMO_HRM_IDS atau hubungi HRM.", 409)
+    return dict(row), task
 
 
 # ----------------------------------------------------------------- alur pegawai

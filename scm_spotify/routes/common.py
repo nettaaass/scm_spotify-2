@@ -206,6 +206,32 @@ def login_or_token_required(f):
     return wrapper
 
 
+NOT_SUBMITTED = ("belum diajukan", "gagal kirim")
+
+
+def finance_pdf(label, rec, rec_id, path_key):
+    """Unduh PDF tagihan dari Keuangan (voucher sebelum dibayar, bukti bayar sesudahnya) dan teruskan ke browser.
+    path_key: KEUANGAN_ROYALTY_PATH / KEUANGAN_LICENSE_PATH -> GET {path}/{id}/pdf. ?lihat=1 = buka di browser."""
+    import io
+
+    from flask import send_file
+
+    from database.db import get_db
+    from services.integration_service import download_file
+
+    if not rec:
+        return err(f"{label} {rec_id} tidak ditemukan", 404)
+    if rec["payment_status"] in NOT_SUBMITTED:
+        return err(f"{label} {rec_id} belum diajukan ke Keuangan, jadi PDF-nya belum ada", 409)
+    path = current_app.config[path_key].rstrip("/") + f"/{rec['id']}/pdf"
+    content, _ctype, error = download_file(get_db(), "Keuangan", path)
+    if error:
+        return err(f"PDF {label.lower()} {rec_id} tidak dapat diambil dari Keuangan ({error})", 502)
+    inline = (request.args.get("lihat") or "").lower() in ("1", "true", "ya")
+    return send_file(io.BytesIO(content), mimetype="application/pdf", as_attachment=not inline,
+                     download_name=f"{rec['id']}.pdf")
+
+
 def req_str(data, key, label, max_len=200, required=True):
     val = data.get(key)
     if val is None or str(val).strip() == "":

@@ -242,7 +242,8 @@ async function openNegotiationForm(preset = {}) {
     [lics, sups, songList] = await Promise.all([
       api("GET", "/api/licenses").then(r => r.data), supplierOptions(), api("GET", "/api/songs").then(r => r.data)]);
   } catch (e) { toast(e.message, "error"); return; }
-  try { emps = (await api("GET", "/api/employees")).data; } catch (e) { empErr = e.message; }
+  const byHrm = !!window.SCM.hrmAssign;   // pengerja dipilih HRM (POST /v1/tugas), bukan oleh Manager
+  if (!byHrm) { try { emps = (await api("GET", "/api/employees")).data; } catch (e) { empErr = e.message; } }
 
   const empOpts = [{value: "", label: empErr ? "Daftar pegawai HRM tidak tersedia" : "— Pilih pegawai —"},
     ...emps.filter(e => e.peran_scm !== "manager").map(e => {
@@ -261,7 +262,8 @@ async function openNegotiationForm(preset = {}) {
     due_date: ymd(due)};
 
   openForm({title: "Buat negosiasi kontrak", submitText: "Tugaskan",
-    message: empErr ? `<div class="notice warnbox" style="margin:0 0 8px">⚠ ${esc(empErr)}. Status cuti pegawai tidak dapat diperiksa.</div>`
+    message: byHrm ? `<span class="hint">Pegawai dipilih otomatis oleh <b>HRM</b>: karyawan divisi LIS yang aktif dengan tugas paling sedikit (manager dan pegawai cuti tidak dipilih). Negosiasi lalu ditugaskan ke akun SCM karyawan tersebut.</span>`
+      : empErr ? `<div class="notice warnbox" style="margin:0 0 8px">⚠ ${esc(empErr)}. Status cuti pegawai tidak dapat diperiksa.</div>`
       : `<span class="hint">Pegawai berstatus <b>cuti</b> di HRM tidak dapat dipilih.</span>`,
     fields: [
       {name: "type", label: "Jenis negosiasi", type: "select", required: true, full: true,
@@ -269,12 +271,13 @@ async function openNegotiationForm(preset = {}) {
       {name: "license_id", label: "Kontrak yang diperpanjang", type: "select", required: true, full: true, options: licOpts},
       {name: "supplier_id", label: "Pemasok", type: "select", required: true, full: true, options: sups},
       {name: "song_id", label: "Cakupan lagu", type: "select", full: true, options: songOptsFor(values.supplier_id)},
-      {name: "assigned_to", label: "Ditugaskan ke pegawai", type: "select", required: true, full: true, options: empOpts},
+      ...(byHrm ? [] : [{name: "assigned_to", label: "Ditugaskan ke pegawai", type: "select", required: true, full: true, options: empOpts}]),
       {name: "due_date", label: "Tenggat", type: "date", required: true},
     ],
     values,
     onSubmit: async d => {
-      const body = {type: d.type, assigned_to: d.assigned_to, due_date: d.due_date};
+      const body = {type: d.type, due_date: d.due_date};
+      if (!byHrm) body.assigned_to = d.assigned_to;
       if (d.type === "perpanjangan") body.license_id = d.license_id;
       else { body.supplier_id = d.supplier_id; if (d.song_id) body.song_id = d.song_id; }
       const r = await api("POST", "/api/negotiations", body);
@@ -293,6 +296,50 @@ async function openNegotiationForm(preset = {}) {
       .map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
   };
   sync();
+}
+
+/* ---------- Unduh PDF tagihan dari Keuangan ---------- */
+// Status tagihan yang sudah ada di Keuangan (PDF tersedia: voucher utang / bukti pembayaran)
+const PDF_STATUSES = ["diajukan", "diproses", "dibayar"];
+const PDF_TITLE = "PDF dari Keuangan: voucher utang (belum dibayar) atau bukti pembayaran (sudah dibayar)";
+
+async function downloadPdf(url, filename, btn) {
+  if (btn) btn.classList.add("loading");
+  try {
+    const r = await fetch(url, {credentials: "same-origin"});
+    if (!r.ok) {
+      let msg = `Gagal mengunduh PDF (HTTP ${r.status})`;
+      try { const j = await r.json(); msg = j.pesan || j.error || msg; } catch (_) {}
+      toast(msg, "error");
+      return;
+    }
+    const href = URL.createObjectURL(await r.blob());
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.parentNode.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(href), 10000);
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    if (btn) btn.classList.remove("loading");
+  }
+}
+
+// Baris "Dokumen Keuangan" untuk modal rincian (royalti / pembelian lisensi)
+function pdfDetailRow(url, status) {
+  if (!PDF_STATUSES.includes(status)) return "";
+  const kind = status === "dibayar" ? "Bukti pembayaran" : "Voucher utang";
+  return `<tr><td>Dokumen Keuangan</td><td>${esc(kind)} ·
+    <button type="button" class="btn sm" id="pdfDetailBtn">Unduh PDF</button>
+    <a class="btn sm" href="${esc(url)}?lihat=1" target="_blank" rel="noopener">Buka di browser</a></td></tr>`;
+}
+
+function bindPdfDetail(url, filename) {
+  const b = $("#pdfDetailBtn");
+  if (b) b.onclick = () => downloadPdf(url, filename, b);
 }
 
 /* ---------- Opsi pemasok untuk select ---------- */

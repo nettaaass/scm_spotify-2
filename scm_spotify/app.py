@@ -30,6 +30,11 @@ def create_app(overrides=None):
 
     database.init_app(app)
 
+    @app.context_processor
+    def _template_flags():
+        # True = pegawai untuk negosiasi dipilih HRM (form Buat negosiasi tidak menampilkan pilihan pegawai)
+        return {"hrm_assign": bool(app.config["HRM_TASK_PATH"])}
+
     for bp in (dashboard.bp, suppliers.bp, songs.bp, licenses.bp, negotiations.bp, royalties.bp,
                license_purchases.bp, hr.bp, integrations.bp, oauth.bp):
         app.register_blueprint(bp)

@@ -5,7 +5,7 @@ Prefix: /api/royalties  dan  /api/playbacks
 from flask import Blueprint, request
 
 from database.db import get_db, rows
-from routes.common import err, login_or_token_required, ok, require_role
+from routes.common import err, finance_pdf, login_or_token_required, ok, require_role
 from services.integration_service import SUBMITTABLE, submit_royalty
 from services.royalty_service import ROYALTY_SELECT, get_royalty, summary
 
@@ -32,6 +32,13 @@ def list_royalties():
 def get_one(rid):
     r = get_royalty(get_db(), rid)
     return ok(r) if r else err(f"Royalti {rid} tidak ditemukan", 404)
+
+
+@bp.get("/royalties/<rid>/pdf")
+@login_or_token_required
+def royalty_pdf(rid):
+    """PDF dari Keuangan: GET {KEUANGAN}/v1/royalti/{id}/pdf (voucher utang / bukti pembayaran)."""
+    return finance_pdf("Royalti", get_royalty(get_db(), rid), rid, "KEUANGAN_ROYALTY_PATH")
 
 
 @bp.post("/royalties/<rid>/submit")

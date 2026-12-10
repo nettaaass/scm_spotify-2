@@ -111,11 +111,11 @@ class Config:
     HRM_TOKEN_PATH = _str("HRM_TOKEN_PATH", "/oauth/token")
     HRM_EMPLOYEE_PATH = _str("HRM_EMPLOYEE_PATH", "/v1/karyawan")
     HRM_LEAVE_PATH = _str("HRM_LEAVE_PATH", "/v1/cuti")
-    # Tugas negosiasi dicatat di HRM (POST /v1/tugas) agar masuk KPI. Kosongkan untuk menonaktifkan.
+    # Tugas negosiasi di HRM (POST /v1/tugas): HRM memilih pengerja & menghitung KPI.
+    # Kosongkan untuk menonaktifkan (Manager SCM memilih pegawai sendiri).
     HRM_TASK_PATH = _str_or_empty("HRM_TASK_PATH", "/v1/tugas")
-    # Opsional, jika HRM menyediakan endpoint ubah status tugas, mis. /v1/tugas/{id}/status ({id} = tugas_id).
-    # Kosong = status tugas di HRM dimajukan manual oleh petugas HR.
-    HRM_TASK_STATUS_PATH = _str_or_empty("HRM_TASK_STATUS_PATH", "")
+    # Endpoint HRM untuk memajukan status tugas ({id} = tugas_id). Kosong = tidak dikirim.
+    HRM_TASK_STATUS_PATH = _str_or_empty("HRM_TASK_STATUS_PATH", "/v1/tugas/{id}/status")
     HRM_HEALTH_PATH = _str("HRM_HEALTH_PATH", "/v1/health")
     HRM_DIVISION = _str("HRM_DIVISION", "LIS")      # ?divisi= saat mengambil pegawai; LIS = Lisensi Konten di HRM
 

@@ -167,7 +167,7 @@ def hrm_leave_list():
 
 @bp.post("/hrm/v1/tugas")
 def hrm_task_create():
-    """Meniru POST /v1/tugas HRM: pilih karyawan aktif di divisi dengan tugas terbuka paling sedikit."""
+    """Meniru POST /v1/tugas HRM: pilih karyawan aktif (bukan manager) dengan tugas terbuka paling sedikit."""
     if _FAIL["hrm"]:
         return _down("hrm")
     data = request.get_json(silent=True)
@@ -177,7 +177,8 @@ def hrm_task_create():
     old = next((t for t in _STORE["tugas"] if t["dari"] == data["dari"] and t["ref"] == data["ref"]), None)
     if old:
         return jsonify({"error": f"Tugas dengan ref {data['ref']} sudah tercatat", "tugas_id": old["tugas_id"]}), 409
-    candidates = [e for e in _EMPLOYEES if e["divisi"] == data["divisi"] and e["status"] == "aktif"]
+    candidates = [e for e in _EMPLOYEES if e["divisi"] == data["divisi"] and e["status"] == "aktif"
+                  and "manager" not in e["jabatan"].lower()]       # seperti HRM: manager tidak pernah ditunjuk
     if not candidates:
         return jsonify({"error": f"Divisi {data['divisi']} tidak memiliki karyawan aktif"}), 400
     load = lambda e: sum(1 for t in _STORE["tugas"] if t["karyawan_id"] == e["karyawan_id"] and t["status"] != "selesai")
@@ -243,6 +244,54 @@ def fin_receive():
               "Tagihan royalti diterima Keuangan (mock)", 201)
 
 
+def _simple_pdf(lines):
+    """PDF satu halaman berisi teks sederhana (cukup untuk mock, tanpa library tambahan)."""
+    esc = lambda t: str(t).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)").encode("latin-1", "replace").decode("latin-1")
+    body = "BT /F1 12 Tf 56 780 Td 18 TL " + " ".join(f"({esc(t)}) Tj T*" for t in lines) + " ET"
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            f"<< /Length {len(body.encode('latin-1'))} >>\nstream\n{body}\nendstream"]
+    out, offsets = "%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out.encode("latin-1")))
+        out += f"{i} 0 obj\n{o}\nendobj\n"
+    xref = len(out.encode("latin-1"))
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n" + "".join(f"{o:010d} 00000 n \n" for o in offsets)
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    return out.encode("latin-1")
+
+
+def _mock_finance_pdf(store, rec_id, kind, amount_key):
+    """Meniru GET /v1/{royalti|pembelian-lisensi}/{id}/pdf Keuangan: voucher / bukti bayar."""
+    if _FAIL["keuangan"]:
+        return _down("keuangan")
+    rec = _STORE[store].get(rec_id)
+    if not rec:
+        return jsonify({"error": f"{kind} {rec_id} tidak ditemukan"}), 404
+    paid = rec.get("status") == "dibayar"
+    pemasok = rec.get("pemasok") or {}
+    lines = ["MOCK KEUANGAN - " + ("BUKTI PEMBAYARAN" if paid else "VOUCHER UTANG"), "",
+             f"{kind}: {rec_id}", f"Nomor tagihan: {rec.get('id_tagihan')}",
+             f"Pemasok: {pemasok.get('id_pemasok', '-')} - {pemasok.get('nama', '-')}",
+             f"Jumlah: Rp{int(float(rec.get(amount_key) or 0)):,}".replace(",", "."),
+             f"Status: {rec.get('status')}", "", "Dokumen contoh dari server mock SCM, bukan dokumen resmi."]
+    inline = (request.args.get("lihat") or "") in ("1", "true")
+    resp = current_app.response_class(_simple_pdf(lines), mimetype="application/pdf")
+    resp.headers["Content-Disposition"] = f"{'inline' if inline else 'attachment'}; filename={rec_id}.pdf"
+    return resp
+
+
+@bp.get("/keuangan/v1/royalti/<rid>/pdf")
+def fin_royalty_pdf(rid):
+    return _mock_finance_pdf("keuangan", rid, "Royalti", "total_royalti")
+
+
+@bp.get("/keuangan/v1/pembelian-lisensi/<pid>/pdf")
+def fin_purchase_pdf(pid):
+    return _mock_finance_pdf("keuangan_lisensi", pid, "Pembelian lisensi", "nominal")
+
+
 @bp.get("/keuangan/v1/royalti")
 def fin_list():
     return ok(list(_STORE["keuangan"].values()), total=len(_STORE["keuangan"]))
@@ -261,6 +310,8 @@ def fin_pay(rid):
         return err(f"Mock Keuangan gagal menghubungi SCM: {e.__class__.__name__}", 502)
     if code >= 400:
         return err(resp.get("pesan", "SCM menolak pembaruan status"), code, resp)
+    if rid in _STORE["keuangan"]:
+        _STORE["keuangan"][rid]["status"] = status
     return ok(resp.get("data"), f"Mock Keuangan: status royalti {rid} -> {status}")
 
 
@@ -295,6 +346,8 @@ def fin_license_pay(pid):
         return err(f"Mock Keuangan gagal menghubungi SCM: {e.__class__.__name__}", 502)
     if code >= 400:
         return err(resp.get("pesan", "SCM menolak pembaruan status"), code, resp)
+    if pid in _STORE["keuangan_lisensi"]:
+        _STORE["keuangan_lisensi"][pid]["status"] = status
     return ok(resp.get("data"), f"Mock Keuangan: status pembelian lisensi {pid} -> {status}")
 
 

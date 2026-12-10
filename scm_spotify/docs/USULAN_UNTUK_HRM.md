@@ -11,15 +11,19 @@ Saat ini SCM dan HRM sama-sama punya alur untuk pekerjaan yang sama, yaitu menug
 - `POST /v1/cuti` dan `GET /v1/cuti?id_pegawai=` dipakai menu Cuti di SCM. Keputusan cuti tetap oleh petugas HR di HRM.
 - Akun SCM sudah dihubungkan ke karyawan LIS: EMP-012 (manager di SCM), EMP-011, dan EMP-010.
 
-## Update: yang sudah dikerjakan SCM
+## Status: sudah disepakati dan diimplementasikan
 
-Sejak dokumen ini pertama dikirim, SCM sudah:
-- **Mengirim `POST /v1/tugas` saat negosiasi dibuat**, dengan format persis seperti contoh di bawah (`ref` = nomor negosiasi, `dari` = `scm`, `divisi` = `LIS`). Jawaban 409 (ref sudah ada) dianggap berhasil.
-- Menyimpan `tugas_id` dan karyawan pilihan HRM, lalu menampilkannya di detail negosiasi beserta status live dari `GET /v1/tugas/{id}`. Kalau HRM memilih orang yang berbeda dengan penugasan Manager SCM, SCM menampilkan peringatan.
-- Menyiapkan pengiriman status tugas (`dikerjakan` / `selesai` + `hasil`) sesuai usulan A. Fitur ini baru aktif setelah HRM menyediakan endpoint-nya; di SCM cukup mengisi `HRM_TASK_STATUS_PATH=/v1/tugas/{id}/status`.
-- Kalau HRM sedang tidak bisa dihubungi, negosiasi di SCM tetap dibuat, dan pencatatan tugas dicoba ulang pada langkah berikutnya.
+HRM sudah menjawab (dokumen "Untuk SCM - Status Tugas HRM", 10 Desember 2026), dan SCM sudah menyesuaikan:
 
-Yang masih menunggu jawaban HRM: nomor 1 (siapa yang memilih pengerja) dan nomor 3 (pengecualian manager LIS). Sampai ada kesepakatan, Manager SCM tetap memilih pegawai.
+| No | Kesepakatan | Implementasi di SCM |
+|---|---|---|
+| 1 | **HRM memilih pengerja** | Saat negosiasi dibuat, SCM mengirim `POST /v1/tugas` lalu menugaskan negosiasi ke akun SCM milik `karyawan_id` dari jawaban HRM. Form "Buat negosiasi" tidak lagi menampilkan pilihan pegawai. Kalau HRM tidak bisa dihubungi, negosiasi tidak dibuat (502). Kalau karyawan pilihan HRM belum punya akun pegawai SCM, tugasnya langsung dibatalkan di HRM dan negosiasi tidak dibuat (409). |
+| 2 | **Status otomatis dari SCM** (usulan A) | `HRM_TASK_STATUS_PATH=/v1/tugas/{id}/status` (sekarang juga nilai bawaan). Mulai → `dikerjakan`; disetujui → `selesai`/`berhasil` dengan catatan "Kontrak baru LIC-…"; hasil gagal → `selesai`/`gagal`; dibatalkan → `selesai`/`dibatalkan`. Jawaban 409 dianggap berhasil. |
+| 3 | **Manager LIS dikecualikan di HRM** | Tidak perlu perubahan di SCM. Mock HRM di SCM juga meniru aturan ini. |
+
+Catatan tambahan:
+- Kalau `ref` NEG-xxxx sudah dipakai tugas lama di HRM (misalnya hanya SCM yang di-reset), SCM mencoba ulang dengan `NEG-xxxx-2`, `-3`, dan seterusnya. Untuk demo, sebaiknya SCM dan HRM di-reset bersamaan.
+- Isi dokumen di bawah ini adalah usulan awal, disimpan sebagai riwayat.
 
 ## Masalahnya
 

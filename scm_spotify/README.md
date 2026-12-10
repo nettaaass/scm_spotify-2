@@ -30,9 +30,9 @@ Dokumentasi lain:
 | **Pemasok** | CRUD pemasok (Manager), pencarian & filter status |
 | **Katalog Lagu** | CRUD lagu (Manager), pencarian, filter pemasok & negara, filter tersedia/tidak, cek ketersediaan + alasannya |
 | **Kontrak Lisensi** | CRUD kontrak (Manager), status otomatis, kolom **negosiasi terakhir**, tombol **Buat negosiasi** |
-| **Negosiasi** | Manager: buat & tugaskan (pegawai cuti di HRM tidak bisa dipilih), setujui/tolak/batalkan, panel permintaan lisensi dari CRM. Pegawai: tugas miliknya, **Mulai**, **Kirim hasil**. Setiap negosiasi juga dicatat sebagai **tugas di HRM** (`POST /v1/tugas`), status tugasnya tampil di detail negosiasi |
-| **Royalti** | Terima rekap pemutaran CRM, hitung royalti otomatis, filter, **ajukan ke Keuangan** (Manager), kirim ulang jika gagal, rincian |
-| **Pembelian Lisensi** | Tagihan hasil negosiasi berbiaya, **ajukan / kirim ulang ke Keuangan** (Manager), simulasi bayar (mock), rincian |
+| **Negosiasi** | Manager: buat negosiasi (pegawai **dipilih HRM** lewat `POST /v1/tugas`: karyawan LIS aktif dengan tugas paling sedikit), setujui/tolak/batalkan, panel permintaan lisensi dari CRM. Pegawai: tugas miliknya, **Mulai**, **Kirim hasil**. Status tugas di HRM ikut diperbarui otomatis (dikerjakan / selesai) dan tampil di detail negosiasi |
+| **Royalti** | Terima rekap pemutaran CRM, hitung royalti otomatis, filter, **ajukan ke Keuangan** (Manager), kirim ulang jika gagal, rincian, **Unduh PDF** voucher utang / bukti pembayaran dari Keuangan |
+| **Pembelian Lisensi** | Tagihan hasil negosiasi berbiaya, **ajukan / kirim ulang ke Keuangan** (Manager), simulasi bayar (mock), rincian, **Unduh PDF** dari Keuangan |
 | **Cuti** | Ajukan cuti ke HRM + riwayat statusnya (semua peran, tidak disimpan di SCM) |
 | **Gaji Saya** | Gaji per periode dari Keuangan (semua peran, tidak disimpan di SCM) |
 | **Log API** | Waktu, arah, pengirim, penerima, endpoint, metode, status, keterangan, durasi; filter & auto-refresh |
