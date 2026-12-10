@@ -9,6 +9,8 @@ function esc(v) {
 }
 const fmtNum = n => Number(n || 0).toLocaleString("id-ID");
 const fmtRp = n => "Rp" + Number(n || 0).toLocaleString("id-ID", {maximumFractionDigits: 2});
+// Tanggal lokal "YYYY-MM-DD". Jangan pakai toISOString(): itu UTC, di WIB (UTC+7) tanggalnya bisa mundur sehari.
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const fmtDate = s => {
   if (!s) return "—";
   const d = new Date(s.length <= 10 ? s + "T00:00:00" : s.replace(" ", "T"));
@@ -245,7 +247,7 @@ async function openNegotiationForm(preset = {}) {
   const lic = lics.find(l => l.id === preset.license_id);
   const values = {type: preset.type || "perpanjangan", license_id: preset.license_id || licOpts[0]?.value,
     supplier_id: preset.supplier_id || lic?.supplier_id || sups[0]?.value, song_id: preset.song_id || "",
-    due_date: due.toISOString().slice(0, 10)};
+    due_date: ymd(due)};
 
   openForm({title: "Buat negosiasi kontrak", submitText: "Tugaskan",
     message: empErr ? `<div class="notice warnbox" style="margin:0 0 8px">⚠ ${esc(empErr)}. Status cuti pegawai tidak dapat diperiksa.</div>`
