@@ -98,6 +98,8 @@ class Config:
     KEUANGAN_ROYALTY_PATH = _str("KEUANGAN_ROYALTY_PATH", "/v1/royalti")
     KEUANGAN_LICENSE_PATH = _str("KEUANGAN_LICENSE_PATH", "/v1/pembelian-lisensi")
     KEUANGAN_PAYROLL_PATH = _str("KEUANGAN_PAYROLL_PATH", "/v1/gaji")
+    # Slip gaji pribadi PDF (Gaji Saya): GET {path}?id_pegawai=&periode=
+    KEUANGAN_PAYSLIP_PATH = _str("KEUANGAN_PAYSLIP_PATH", "/v1/gaji/pdf")
     KEUANGAN_HEALTH_PATH = _str("KEUANGAN_HEALTH_PATH", "/v1/health")
     KEUANGAN_CLIENT_ID = _str("KEUANGAN_CLIENT_ID", "scm")
     KEUANGAN_CLIENT_SECRET = _str("KEUANGAN_CLIENT_SECRET", "")

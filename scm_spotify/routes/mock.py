@@ -360,6 +360,11 @@ def fin_payroll():
         return err("Parameter id_pegawai wajib", 422)
     if emp not in _employee_ids():
         return err(f"Pegawai {emp} tidak ditemukan", 404)
+    data = _mock_payroll(emp)
+    return ok(data, total=len(data), id_pegawai=emp)
+
+
+def _mock_payroll(emp):
     manager = emp == "EMP-012"
     base, allow, cut = (15000000, 3500000, 850000) if manager else (8000000, 1500000, 420000)
     first = date.today().replace(day=1)
@@ -369,4 +374,33 @@ def fin_payroll():
         data.append({"periode": first.strftime("%Y-%m"), "gaji_pokok": base, "tunjangan": allow + i * 50000,
                      "potongan": cut, "total": base + allow + i * 50000 - cut,
                      "status_bayar": "dibayar"})
-    return ok(data, total=len(data), id_pegawai=emp)
+    return data
+
+
+@bp.get("/keuangan/v1/gaji/pdf")
+def fin_payslip_pdf():
+    """Meniru GET /v1/gaji/pdf Keuangan: slip gaji pribadi (periode terbaru jika periode kosong)."""
+    if _FAIL["keuangan"]:
+        return _down("keuangan")
+    emp = (request.args.get("id_pegawai") or "").strip()
+    periode = (request.args.get("periode") or "").strip()
+    if not emp:
+        return jsonify({"error": "parameter id_pegawai wajib diisi"}), 400
+    if emp not in _employee_ids():
+        return jsonify({"error": f"Pegawai {emp} tidak ditemukan"}), 404
+    slips = _mock_payroll(emp)
+    slip = next((s for s in slips if s["periode"] == periode), None) if periode else slips[0]
+    if not slip:
+        return jsonify({"error": f"Slip gaji {emp} periode {periode} tidak ditemukan"}), 404
+    emp_row = next(e for e in _EMPLOYEES if e["karyawan_id"] == emp)
+    rp = lambda v: f"Rp{int(v):,}".replace(",", ".")
+    lines = ["MOCK KEUANGAN - SLIP GAJI", "", f"Nama: {emp_row['nama']} ({emp})",
+             f"Divisi: {emp_row['divisi']} - {emp_row['jabatan']}", f"Periode: {slip['periode']}", "",
+             f"Gaji pokok: {rp(slip['gaji_pokok'])}", f"Tunjangan: {rp(slip['tunjangan'])}",
+             f"Potongan: {rp(slip['potongan'])}", f"Total diterima: {rp(slip['total'])}",
+             f"Status: {slip['status_bayar']}", "", "Dokumen contoh dari server mock SCM, bukan dokumen resmi."]
+    name = f"slip-gaji-{emp}-{slip['periode']}.pdf"
+    inline = (request.args.get("lihat") or "") in ("1", "true")
+    resp = current_app.response_class(_simple_pdf(lines), mimetype="application/pdf")
+    resp.headers["Content-Disposition"] = f"{'inline' if inline else 'attachment'}; filename={name}"
+    return resp

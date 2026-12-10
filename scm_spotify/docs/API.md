@@ -580,6 +580,7 @@ SCM **tidak menyimpan** data cuti/gaji. Semua memakai `hrm_employee_id` pengguna
 | GET | `/api/leave` | `GET {HRM}{HRM_LEAVE_PATH}?id_pegawai=EMP-011` |
 | POST | `/api/leave` | `POST {HRM}{HRM_LEAVE_PATH}` |
 | GET | `/api/payroll` | `GET {KEUANGAN}{KEUANGAN_PAYROLL_PATH}?id_pegawai=EMP-011` |
+| GET | `/api/payroll/{periode}/pdf` | `GET {KEUANGAN}{KEUANGAN_PAYSLIP_PATH}?id_pegawai=EMP-011&periode=2026-11` (slip gaji PDF) |
 
 `POST /api/leave` (`jenis_cuti`: tahunan/sakit/penting/melahirkan/lainnya; `tanggal_selesai ≥ tanggal_mulai`):
 ```json
@@ -599,6 +600,14 @@ Respons HRM yang diharapkan: `{ "id_cuti": "CUTI-0001", "status": "diajukan" }` 
               "total": 9080000.0, "status_bayar": "dibayar" } ] }
 ```
 Parser respons HRM/Keuangan/CRM toleran: daftar boleh di root, di `data`, atau di key seperti `pegawai`/`cuti`/`gaji`.
+
+`GET /api/payroll/{periode}/pdf` — **slip gaji pribadi PDF** dari Keuangan (tombol **Unduh slip (PDF)** / **Lihat**
+di setiap baris Gaji Saya). Isinya nama, ID pegawai, divisi, periode, gaji pokok, tunjangan (termasuk bonus KPI dari
+HRM), potongan, total diterima, dan status/tanggal bayar.
+- `id_pegawai` **selalu** diambil dari akun yang login, sehingga pegawai hanya bisa mengunduh slip miliknya.
+- `200` file `slip-gaji-EMP-011-2026-11.pdf` (`attachment`); `?lihat=1` untuk membuka di browser.
+- `400` periode bukan `YYYY-MM`; `404` slip belum ada di Keuangan (slip dibuat setelah HRM mengirim penggajian);
+  `422` akun belum punya `hrm_employee_id`; `502` Keuangan menolak / tidak dapat dihubungi.
 
 ### 5.6 Notifikasi
 | Metode | Endpoint | Keterangan |
@@ -678,5 +687,6 @@ Mock hanya untuk uji internal, data cuti & tagihan disimpan di memori (hilang sa
 | POST / GET | `/mock/keuangan/v1/pembelian-lisensi` | Terima / lihat tagihan pembelian lisensi |
 | POST | `/mock/keuangan/bayar-lisensi/{id}` | Mock Keuangan memanggil `PUT /v1/pembelian-lisensi/{id}/status` |
 | GET | `/mock/keuangan/v1/gaji?id_pegawai=EMP-011` | Gaji 3 periode terakhir (angka contoh) |
+| GET | `/mock/keuangan/v1/gaji/pdf?id_pegawai=EMP-011&periode=…` | Slip gaji PDF contoh (periode terbaru jika kosong) |
 | GET | `/mock/keuangan/v1/royalti/{id}/pdf`, `/mock/keuangan/v1/pembelian-lisensi/{id}/pdf` | PDF contoh: voucher utang, atau bukti pembayaran setelah simulasi bayar |
 | POST | `/mock/{hrm,keuangan}/fail?on=1` | Mode gagal (respons 503) untuk semua endpoint mock sistem tsb; `on=0` untuk normal |

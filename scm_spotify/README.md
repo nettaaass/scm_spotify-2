@@ -34,7 +34,7 @@ Dokumentasi lain:
 | **Royalti** | Terima rekap pemutaran CRM, hitung royalti otomatis, filter, **ajukan ke Keuangan** (Manager), kirim ulang jika gagal, rincian, **Unduh PDF** voucher utang / bukti pembayaran dari Keuangan |
 | **Pembelian Lisensi** | Tagihan hasil negosiasi berbiaya, **ajukan / kirim ulang ke Keuangan** (Manager), simulasi bayar (mock), rincian, **Unduh PDF** dari Keuangan |
 | **Cuti** | Ajukan cuti ke HRM + riwayat statusnya (semua peran, tidak disimpan di SCM) |
-| **Gaji Saya** | Gaji per periode dari Keuangan (semua peran, tidak disimpan di SCM) |
+| **Gaji Saya** | Gaji per periode dari Keuangan (semua peran, tidak disimpan di SCM), **Unduh slip gaji PDF** per periode |
 | **Log API** | Waktu, arah, pengirim, penerima, endpoint, metode, status, keterangan, durasi; filter & auto-refresh |
 
 Tambahan: login per akun (password ter-hash), hak akses per peran, token API, validasi input, pencegahan duplikat,
@@ -64,7 +64,7 @@ scm_spotify/
 │   ├── negotiations.py         # /api/negotiations, /api/employees (HRM), /api/license-demand (CRM)
 │   ├── royalties.py            # /api/royalties (ajukan ke Keuangan)
 │   ├── license_purchases.py    # /api/license-purchases (ajukan ke Keuangan)
-│   ├── hr.py                   # /api/leave (HRM), /api/payroll (Keuangan), /api/notifications
+│   ├── hr.py                   # /api/leave (HRM), /api/payroll + slip PDF (Keuangan), /api/notifications
 │   ├── integrations.py         # /v1/* endpoint untuk CRM dan Keuangan
 │   └── mock.py                 # /mock/* server tiruan CRM/HRM/Keuangan
 ├── services/                   # Logika bisnis

@@ -1,16 +1,20 @@
 """
 routes/hr.py — Layanan mandiri pengguna: cuti (HRM), gaji (Keuangan), dan notifikasi dashboard.
-Prefix: /api/leave, /api/payroll, /api/notifications
+Prefix: /api/leave, /api/payroll, /api/payroll/<periode>/pdf, /api/notifications
 
 SCM TIDAK menyimpan data cuti maupun gaji: setiap permintaan diteruskan ke sistem
 tujuan memakai hrm_employee_id pengguna yang login. Jika sistem tujuan gagal -> 502.
 """
-from flask import Blueprint, request
+import io
+import re
+
+from flask import Blueprint, current_app, request, send_file
 
 from database.db import get_db, rows
 from routes.common import current_user, err, get_json, login_or_token_required, ok, req_str
 from services import license_service as ls
-from services.integration_service import fetch_leave, fetch_payroll, log_activity, submit_leave
+from services.integration_service import (_with_query, download_file, fetch_leave, fetch_payroll, log_activity,
+                                          submit_leave)
 
 bp = Blueprint("hr", __name__, url_prefix="/api")
 
@@ -82,6 +86,28 @@ def payroll():
         return err(f"Data gaji tidak dapat diambil dari Keuangan: {error}", 502)
     items.sort(key=lambda p: str(p.get("periode")), reverse=True)
     return ok(items, total=len(items), id_pegawai=emp)
+
+
+@bp.get("/payroll/<periode>/pdf")
+@login_or_token_required
+def payroll_pdf(periode):
+    """Slip gaji pribadi PDF dari Keuangan: GET {KEUANGAN}/v1/gaji/pdf?id_pegawai=&periode=.
+    Pegawai hanya bisa mengunduh slip miliknya: id_pegawai diambil dari akun yang login, bukan dari URL."""
+    emp = _employee_id()
+    if not emp:
+        return err(NO_EMP, 422)
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", periode):
+        return err("Periode harus berformat YYYY-MM, contoh 2026-12", 400)
+    path = _with_query(current_app.config["KEUANGAN_PAYSLIP_PATH"], id_pegawai=emp, periode=periode)
+    content, _ctype, error = download_file(get_db(), "Keuangan", path)
+    if error:
+        if error.startswith("HTTP 404"):
+            return err(f"Slip gaji periode {periode} belum tersedia di Keuangan. Slip dibuat setelah HRM "
+                       "mengirim penggajian ke Keuangan.", 404)
+        return err(f"Slip gaji tidak dapat diambil dari Keuangan: {error}", 502)
+    inline = (request.args.get("lihat") or "").lower() in ("1", "true", "ya")
+    return send_file(io.BytesIO(content), mimetype="application/pdf", as_attachment=not inline,
+                     download_name=f"slip-gaji-{emp}-{periode}.pdf")
 
 
 # ----------------------------------------------------------------- notifikasi
