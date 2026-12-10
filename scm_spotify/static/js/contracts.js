@@ -108,7 +108,7 @@ window.onNegotiationChanged = () => load();
   if (add) add.onclick = () => {
     const t = new Date(), y = new Date(t); y.setFullYear(t.getFullYear() + 1);
     openLicenseForm("Tambah kontrak lisensi", {supplier_id: supOpts[0]?.value, song_id: "",
-      start_date: t.toISOString().slice(0, 10), end_date: y.toISOString().slice(0, 10), territories: "ID", royalty_rate: 50},
+      start_date: ymd(t), end_date: ymd(y), territories: "ID", royalty_rate: 50},
       async data => { const r = await api("POST", "/api/licenses", data); toast(r.pesan + " (" + r.data.id + ")"); load(); });
   };
   const q = new URLSearchParams(location.search).get("q");

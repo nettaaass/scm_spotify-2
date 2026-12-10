@@ -46,7 +46,7 @@ async function load() {
     staffSel.innerHTML += staff.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join("");
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ymd(new Date());
   $("#tbody").innerHTML = cache.length ? cache.map(n => `
     <tr><td><b>${esc(n.id)}</b><span class="sub">dibuat ${fmtDate(n.created_at)}</span></td>
     <td>${esc(cap(n.type))}</td>
@@ -103,9 +103,9 @@ async function resultForm(id) {
   if (!start) {
     const s = old && n.type === "perpanjangan" ? new Date(old.end_date + "T00:00:00") : new Date();
     if (old && n.type === "perpanjangan") s.setDate(s.getDate() + 1);
-    start = s.toISOString().slice(0, 10);
+    start = ymd(s);
   }
-  if (!end) { const e = new Date(start + "T00:00:00"); e.setFullYear(e.getFullYear() + 1); e.setDate(e.getDate() - 1); end = e.toISOString().slice(0, 10); }
+  if (!end) { const e = new Date(start + "T00:00:00"); e.setFullYear(e.getFullYear() + 1); e.setDate(e.getDate() - 1); end = ymd(e); }
   openForm({title: `Kirim hasil negosiasi ${n.id}`, submitText: "Kirim hasil",
     message: old ? `<span class="hint">Kontrak lama ${esc(old.id)}: ${fmtDate(old.start_date)} – ${fmtDate(old.end_date)}, ${esc(old.wilayah.join(", "))}, ${fmtRp(old.royalty_rate)}/putar.</span>` : "",
     fields: [

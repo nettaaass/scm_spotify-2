@@ -82,7 +82,7 @@ function recapForm() {
       {name: "id_lagu", label: "Lagu", type: "select", full: true, options: songs.map(s => ({value: s.id, label: `${s.id} — ${s.title} (${s.supplier_name})`}))},
       {name: "jumlah_pemutaran", label: "Jumlah pemutaran", type: "number", min: 1, required: true, full: true},
     ],
-    values: {periode: now.toISOString().slice(0, 7), negara: "ID", jumlah_pemutaran: 10000},
+    values: {periode: ymd(now).slice(0, 7), negara: "ID", jumlah_pemutaran: 10000},
     onSubmit: async d => {
       const body = {periode: d.periode, items: [{id_lagu: d.id_lagu, negara: d.negara, jumlah_pemutaran: Number(d.jumlah_pemutaran)}]};
       let scm;

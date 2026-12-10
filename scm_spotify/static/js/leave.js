@@ -22,7 +22,7 @@ async function load() {
 
 $("#btnAdd").onclick = () => {
   const t = new Date(); t.setDate(t.getDate() + 7);
-  const d = t.toISOString().slice(0, 10);
+  const d = ymd(t);
   openForm({title: "Ajukan cuti ke HRM", submitText: "Ajukan",
     fields: [
       {name: "jenis_cuti", label: "Jenis cuti", type: "select", full: true, required: true, options: TYPES.map(([v, l]) => ({value: v, label: l}))},
