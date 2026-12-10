@@ -2,7 +2,7 @@
 routes/negotiations.py — Negosiasi kontrak lisensi, daftar pegawai HRM, permintaan lisensi CRM.
 Prefix: /api/negotiations, /api/employees, /api/license-demand
 """
-from flask import Blueprint, request
+from flask import Blueprint, current_app, request
 
 from database.db import get_db
 from routes.common import current_user, err, get_json, login_or_token_required, ok, require_role
@@ -134,6 +134,8 @@ def employees():
 @bp.get("/license-demand")
 @require_role("manager")
 def license_demand():
+    if not current_app.config["CRM_DEMAND_PATH"]:
+        return ok([], "Data permintaan lisensi CRM tidak diaktifkan", total=0, aktif=False)
     success, items, _error = fetch_license_demand(get_db())
     if not success:
         return ok([], "data CRM belum tersedia", total=0)

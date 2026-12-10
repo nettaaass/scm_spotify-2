@@ -4,14 +4,56 @@
 - Lokal: `http://127.0.0.1:5000`
 - Publik: `https://<subdomain>.ngrok-free.app` (lihat README bagian Ngrok)
 
-**Autentikasi** — semua endpoint `/v1/*` kecuali `/v1/health` wajib token (nilai `SCM_API_TOKEN` di `.env` SCM):
-```
-Authorization: Bearer <SCM_API_TOKEN>
-```
-atau
-```
-X-API-Key: <SCM_API_TOKEN>
-```
+**Autentikasi** — semua endpoint `/v1/*` kecuali `/v1/health` wajib token. Ada tiga cara:
+
+1. **OAuth2 client credentials (disarankan, sesuai dokumen kelompok besar).** Minta token dulu:
+   ```
+   POST /oauth/token
+   Content-Type: application/json          # atau application/x-www-form-urlencoded
+
+   { "grant_type": "client_credentials", "client_id": "crm", "client_secret": "<secret dari SCM>" }
+   ```
+   Response `200`:
+   ```json
+   { "access_token": "eyJjaWQiOiJjcm0i…", "token_type": "Bearer", "expires_in": 3600 }
+   ```
+   Lalu kirim di setiap request `/v1/*`:
+   ```
+   Authorization: Bearer <access_token>
+   ```
+   Pasangan `client_id`/`client_secret` diatur di `.env` SCM (`SCM_CLIENTS=crm:…,hrm:…,keuangan:…`);
+   tiap kelompok hanya menerima pasangan miliknya. HTTP Basic (`client_id:client_secret`) juga diterima.
+   Simpan token sampai `expires_in` habis; jika mendapat `401`, minta token baru.
+
+   | Kondisi | Respons |
+   |---|---|
+   | `client_id` / `client_secret` kosong | `400` `{"error":"invalid_request", …}` |
+   | `grant_type` selain `client_credentials` | `400` `{"error":"unsupported_grant_type", …}` |
+   | Pasangan salah | `401` `{"error":"invalid_client", …}` |
+
+   Token OAuth (dan secret pada cara 2) hanya berlaku untuk `/v1/*` (tidak memberi akses `/api/*` dashboard dan tidak bisa
+   memanggil `/v1/demo/reset`). Token otomatis batal jika secret client diganti/dihapus di `SCM_CLIENTS`.
+
+2. **Secret kelompok sebagai token statis.** Bagi sistem yang memanggil SCM dengan token tetap (tanpa OAuth),
+   `client_secret` dari SCM boleh dikirim langsung:
+   ```
+   Authorization: Bearer <client_secret>
+   ```
+   atau
+   ```
+   X-API-Key: <client_secret>
+   ```
+   Hak aksesnya sama dengan token OAuth (hanya `/v1/*`), dan nama kelompok tetap tercatat di Log API.
+
+3. **Token statis lama** (nilai `SCM_API_TOKEN` di `.env` SCM) — tetap diterima, tetapi juga membuka `/api/*`
+   sebagai Manager, jadi sebaiknya tidak dibagikan ke kelompok lain:
+   ```
+   Authorization: Bearer <SCM_API_TOKEN>
+   ```
+   atau
+   ```
+   X-API-Key: <SCM_API_TOKEN>
+   ```
 
 **Header yang disarankan**
 ```
@@ -32,7 +74,7 @@ ngrok-skip-browser-warning: true
 |---|---|
 | 200 / 201 | Berhasil / data dibuat |
 | 400 / 422 | Body tidak valid / validasi gagal |
-| 401 | Token tidak ada / salah, atau belum login |
+| 401 | Token tidak ada / salah / kedaluwarsa, atau belum login |
 | 403 | Peran pengguna tidak diizinkan (mis. Pegawai mencoba menambah pemasok) |
 | 404 | Data tidak ditemukan |
 | 409 | Konflik: duplikat, status tidak mengizinkan, pegawai sedang cuti |
@@ -45,9 +87,11 @@ ngrok-skip-browser-warning: true
 | Arah | Metode | Endpoint | Fungsi |
 |---|---|---|---|
 | – | GET | `/v1/health` | Cek server SCM (tanpa token) |
+| Semua → SCM | POST | `/oauth/token` | Minta access token OAuth (client credentials) |
 | CRM → SCM | GET | `/v1/konten?negara=ID` | Katalog lagu + status ketersediaan |
 | CRM → SCM | GET | `/v1/konten/{id}/ketersediaan?negara=ID` | Cek satu lagu boleh diputar atau tidak |
 | CRM → SCM | POST | `/v1/pemutaran/rekap` | Kirim rekap jumlah pemutaran |
+| CRM → SCM | POST | `/v1/pemutaran` | Alias dari `/v1/pemutaran/rekap` (handler sama) |
 | Keuangan → SCM | GET | `/v1/pemasok/{id}` | Data pemasok + rekening |
 | Keuangan → SCM | GET | `/v1/royalti/{id}` | Detail tagihan royalti |
 | Keuangan → SCM | PUT | `/v1/royalti/{id}/status` | Update status pembayaran |
@@ -55,23 +99,36 @@ ngrok-skip-browser-warning: true
 | Keuangan → SCM | GET | `/v1/pembelian-lisensi/{id}` | Detail tagihan pembelian lisensi |
 | Keuangan → SCM | PUT | `/v1/pembelian-lisensi/{id}/status` | Update status pembayaran pembelian lisensi |
 | SCM → Keuangan | POST | `/v1/pembelian-lisensi/{id}/ajukan` | Memicu SCM mengirim tagihan pembelian lisensi |
-| – | POST | `/v1/demo/reset` | Reset data demo (token atau login Manager) |
+| – | POST | `/v1/demo/reset` | Reset data demo (`SCM_API_TOKEN` atau login Manager; token OAuth ditolak) |
 
 Endpoint yang **dipanggil SCM** di server kelompok lain (dapat diatur di `.env`):
 
 | Tujuan | Metode | URL | Variabel `.env` |
 |---|---|---|---|
-| Keuangan | POST | `{KEUANGAN_BASE_URL}{KEUANGAN_ROYALTY_PATH}` (default `/v1/royalti`) | `KEUANGAN_BASE_URL`, `KEUANGAN_API_TOKEN` |
+| Keuangan | POST | `{KEUANGAN_BASE_URL}{KEUANGAN_ROYALTY_PATH}` (default `/v1/royalti`) | `KEUANGAN_BASE_URL` |
 | Keuangan | POST | `{KEUANGAN_BASE_URL}{KEUANGAN_LICENSE_PATH}` (default `/v1/pembelian-lisensi`) | `KEUANGAN_LICENSE_PATH` |
-| Keuangan | GET | `{KEUANGAN_BASE_URL}{KEUANGAN_PAYROLL_PATH}?id_pegawai=EMP-002` (default `/v1/gaji`) | `KEUANGAN_PAYROLL_PATH` |
-| HRM | GET | `{HRM_BASE_URL}{HRM_EMPLOYEE_PATH}?divisi=SCM` (default `/v1/pegawai`) | `HRM_BASE_URL`, `HRM_API_TOKEN`, `HRM_DIVISION` |
+| Keuangan | GET | `{KEUANGAN_BASE_URL}{KEUANGAN_PAYROLL_PATH}?id_pegawai=EMP-011` (default `/v1/gaji`) | `KEUANGAN_PAYROLL_PATH` |
+| HRM | GET | `{HRM_BASE_URL}{HRM_EMPLOYEE_PATH}?divisi=LIS` (default `/v1/karyawan`) | `HRM_BASE_URL`, `HRM_EMPLOYEE_PATH`, `HRM_DIVISION` |
 | HRM | POST | `{HRM_BASE_URL}{HRM_LEAVE_PATH}` (default `/v1/cuti`) | `HRM_LEAVE_PATH` |
-| HRM | GET | `{HRM_BASE_URL}{HRM_LEAVE_PATH}?id_pegawai=EMP-002` | `HRM_LEAVE_PATH` |
-| CRM | GET | `{CRM_BASE_URL}{CRM_DEMAND_PATH}` (default `/v1/permintaan-lisensi`, opsional) | `CRM_BASE_URL`, `CRM_API_TOKEN` |
-| Semua | GET | `{BASE_URL}/health` | `*_HEALTH_PATH` (untuk indikator koneksi) |
+| HRM | GET | `{HRM_BASE_URL}{HRM_LEAVE_PATH}?id_pegawai=EMP-011` | `HRM_LEAVE_PATH` |
+| CRM | GET | `{CRM_BASE_URL}{CRM_DEMAND_PATH}` (default `/v1/permintaan-lisensi`, opsional; kosongkan untuk menonaktifkan) | `CRM_BASE_URL`, `CRM_DEMAND_PATH` |
+| Semua | POST | `{BASE_URL}{*_TOKEN_PATH}` (default `/oauth/token`) | `*_CLIENT_ID`, `*_CLIENT_SECRET`, `*_TOKEN_PATH` |
+| Semua | GET | `{BASE_URL}{*_HEALTH_PATH}` (default `/v1/health`) | `*_HEALTH_PATH` (indikator koneksi: hijau hanya jika dijawab 2xx; 404/401 atau tunnel ngrok offline = merah) |
 
-Semua panggilan keluar membawa header `Authorization: Bearer <token>`, `X-API-Key`, dan
-`ngrok-skip-browser-warning: true`, serta tercatat di Log API (`api_logs`).
+**Autentikasi panggilan keluar** (per sistem, `*` = `KEUANGAN` / `HRM` / `CRM`):
+
+- **`*_CLIENT_SECRET` diisi → OAuth.** Sebelum memanggil API, SCM meminta token:
+  `POST {*_BASE_URL}{*_TOKEN_PATH}` dengan body JSON
+  `{"grant_type":"client_credentials","client_id":"<*_CLIENT_ID>","client_secret":"<*_CLIENT_SECRET>"}`.
+  Jika ditolak `400`/`415`, permintaan diulang sebagai `application/x-www-form-urlencoded`.
+  `access_token` disimpan di memori sampai `expires_in` habis (50 menit jika tidak ada), lalu dikirim sebagai
+  `Authorization: Bearer <access_token>`. Jika API membalas `401`, SCM meminta token baru **satu kali** dan
+  mengulang request. `*_CLIENT_ID` default `scm`.
+- **`*_CLIENT_SECRET` kosong → token statis.** SCM mengirim `*_API_TOKEN` sebagai
+  `Authorization: Bearer <token>` dan `X-API-Key: <token>` (perilaku lama).
+
+Semua panggilan keluar juga membawa `ngrok-skip-browser-warning: true`. Setiap panggilan **dan setiap
+permintaan token** tercatat di Log API (`api_logs`); `client_secret` tidak pernah dicatat.
 
 ---
 
@@ -137,7 +194,7 @@ pemasok nonaktif · belum ada kontrak · wilayah tidak mencakup negara · kontra
 Lagu tidak ditemukan → `404`.
 
 ### 2.3 Kirim rekap pemutaran
-`POST /v1/pemutaran/rekap`
+`POST /v1/pemutaran/rekap` (alias: `POST /v1/pemutaran`, perilaku dan respons sama persis)
 
 Request:
 ```json
@@ -210,7 +267,7 @@ diprioritaskan daripada kontrak blanket (contoh: TRK-0006 memakai LIC-007 Rp70, 
 ```
 
 ### 3.2 Payload tagihan royalti yang DIKIRIM SCM ke Keuangan
-SCM memanggil `POST {KEUANGAN_BASE_URL}/v1/royalti` dengan header `Authorization: Bearer <KEUANGAN_API_TOKEN>`:
+SCM memanggil `POST {KEUANGAN_BASE_URL}/v1/royalti` dengan header `Authorization: Bearer <token>` (token OAuth Keuangan, atau `KEUANGAN_API_TOKEN` jika `KEUANGAN_CLIENT_SECRET` kosong):
 ```json
 {
   "sumber": "SCM",
@@ -239,6 +296,10 @@ Respons yang diharapkan dari Keuangan (status 2xx). SCM membaca nomor tagihan da
 ```
 Status royalti di SCM menjadi `diajukan`. Jika Keuangan tidak dapat dihubungi / non-2xx → `gagal kirim`
 (bisa dikirim ulang dari dashboard).
+
+Jika Keuangan menjawab **`409`** (tagihan dengan `id_royalti`/`id_pembelian` yang sama sudah tercatat, mis.
+kiriman sebelumnya sampai tetapi jawabannya hilang), SCM menganggapnya **terkirim**: status menjadi `diajukan`
+dan nomor tagihan dibaca dari `id_tagihan`/`utang_id` di jawaban. Tagihan tidak lagi macet di `gagal kirim`.
 
 ### 3.3 Memicu pengajuan dari luar (opsional)
 `POST /v1/royalti/ROY-0001/ajukan` → SCM menjalankan langkah 3.2.
@@ -292,7 +353,7 @@ Tagihan pembelian lisensi dibuat otomatis saat Manager **menyetujui** negosiasi 
 
 ### 4.1 Payload tagihan yang DIKIRIM SCM ke Keuangan
 SCM memanggil `POST {KEUANGAN_BASE_URL}{KEUANGAN_LICENSE_PATH}` (default `/v1/pembelian-lisensi`) dengan
-`Authorization: Bearer <KEUANGAN_API_TOKEN>`:
+`Authorization: Bearer <token>` (OAuth atau `KEUANGAN_API_TOKEN`, sama seperti 3.2):
 ```json
 {
   "sumber": "SCM",
@@ -390,23 +451,23 @@ Siklus: `ditugaskan → berlangsung → menunggu persetujuan → berhasil`; caba
 { "type": "perpanjangan", "license_id": "LIC-003", "assigned_to": "USR-002", "due_date": "2026-12-15" }
 ```
 ```json
-{ "type": "pembelian baru", "supplier_id": "LBL-002", "song_id": "TRK-0005", "assigned_to": "EMP-002", "due_date": "2026-12-15" }
+{ "type": "pembelian baru", "supplier_id": "LBL-002", "song_id": "TRK-0005", "assigned_to": "EMP-011", "due_date": "2026-12-15" }
 ```
-`assigned_to` boleh ID akun (`USR-002`) atau ID pegawai HRM (`EMP-002`). Untuk perpanjangan, pemasok & lagu diambil dari kontrak.
+`assigned_to` boleh ID akun (`USR-002`) atau ID pegawai HRM (`EMP-011`). Untuk perpanjangan, pemasok & lagu diambil dari kontrak.
 Response `201`:
 ```json
-{ "status": "sukses", "pesan": "Negosiasi NEG-0002 dibuat dan ditugaskan ke Sinta Maharani",
+{ "status": "sukses", "pesan": "Negosiasi NEG-0002 dibuat dan ditugaskan ke Dimas Pratama",
   "data": { "id": "NEG-0002", "type": "perpanjangan", "license_id": "LIC-003", "supplier_id": "LBL-003",
             "song_id": null, "assigned_by": "USR-001", "assigned_to": "USR-002", "due_date": "2026-12-15",
-            "status": "ditugaskan", "supplier_name": "Sora Sound Label", "assigned_to_name": "Sinta Maharani",
-            "assigned_to_employee_id": "EMP-002", "…": "…" } }
+            "status": "ditugaskan", "supplier_name": "Sora Sound Label", "assigned_to_name": "Dimas Pratama",
+            "assigned_to_employee_id": "EMP-011", "…": "…" } }
 ```
 | Kondisi | Kode |
 |---|---|
 | `type` salah, `license_id` kosong untuk perpanjangan, tenggat lampau | 422 |
 | `assigned_to` bukan pegawai aktif yang punya akun SCM | 422 |
 | Kontrak sudah punya negosiasi aktif | 409 |
-| Pegawai berstatus **cuti** di HRM | 409 — `"Budi Santoso (EMP-003) sedang cuti menurut HRM, pilih pegawai lain"` |
+| Pegawai berstatus **cuti** di HRM | 409 — `"Kartika Dewi (EMP-010) sedang cuti menurut HRM, pilih pegawai lain"` |
 | HRM tidak dapat dihubungi saat cek cuti | 502 — `"Status cuti pegawai tidak dapat diperiksa karena HRM tidak dapat dihubungi (...)"` |
 
 **Kirim hasil** — `POST /api/negotiations/{id}/result`
@@ -432,14 +493,14 @@ wilayah & tarif sama). Usulan divalidasi dengan aturan kontrak (tanggal, tarif, 
 ```
 
 ### 5.3 Pegawai HRM & permintaan lisensi CRM (Manager)
-`GET /api/employees` — proxy ke `GET {HRM}{HRM_EMPLOYEE_PATH}?divisi=SCM`, ditandai cuti & dicocokkan dengan akun SCM:
+`GET /api/employees` — proxy ke `GET {HRM}{HRM_EMPLOYEE_PATH}?divisi=LIS`, ditandai cuti & dicocokkan dengan akun SCM:
 ```json
 { "status": "sukses", "pesan": "Berhasil", "total": 4, "jumlah_cuti": 1,
   "data": [
-    { "id_pegawai": "EMP-002", "nama": "Sinta Maharani", "jabatan": "Pegawai", "divisi": "SCM", "status": "aktif",
+    { "id_pegawai": "EMP-011", "nama": "Dimas Pratama", "jabatan": "Pegawai", "divisi": "LIS", "status": "aktif",
       "cuti": false, "id_user": "USR-002", "username": "sinta", "peran_scm": "pegawai",
       "punya_akun": true, "bisa_ditugaskan": true },
-    { "id_pegawai": "EMP-003", "nama": "Budi Santoso", "jabatan": "Pegawai", "divisi": "SCM", "status": "cuti",
+    { "id_pegawai": "EMP-010", "nama": "Kartika Dewi", "jabatan": "Pegawai", "divisi": "LIS", "status": "cuti",
       "cuti": true, "id_user": "USR-003", "username": "budi", "peran_scm": "pegawai",
       "punya_akun": true, "bisa_ditugaskan": false }
   ] }
@@ -453,6 +514,8 @@ HRM gagal → `502`.
             { "judul": "Lagu Rantau", "artis": "Ombak Selatan", "jumlah_permintaan": 960, "negara": "MY" } ] }
 ```
 Jika CRM tidak tersedia tetap sukses: `{ "status": "sukses", "pesan": "data CRM belum tersedia", "data": [], "total": 0 }`.
+Jika `CRM_DEMAND_PATH` dikosongkan, CRM tidak dipanggil sama sekali:
+`{ "status": "sukses", "pesan": "Data permintaan lisensi CRM tidak diaktifkan", "data": [], "total": 0, "aktif": false }`.
 
 ### 5.4 Pembelian lisensi
 | Metode | Endpoint | Akses | Keterangan |
@@ -467,9 +530,9 @@ SCM **tidak menyimpan** data cuti/gaji. Semua memakai `hrm_employee_id` pengguna
 
 | Metode | Endpoint | Diteruskan ke |
 |---|---|---|
-| GET | `/api/leave` | `GET {HRM}{HRM_LEAVE_PATH}?id_pegawai=EMP-002` |
+| GET | `/api/leave` | `GET {HRM}{HRM_LEAVE_PATH}?id_pegawai=EMP-011` |
 | POST | `/api/leave` | `POST {HRM}{HRM_LEAVE_PATH}` |
-| GET | `/api/payroll` | `GET {KEUANGAN}{KEUANGAN_PAYROLL_PATH}?id_pegawai=EMP-002` |
+| GET | `/api/payroll` | `GET {KEUANGAN}{KEUANGAN_PAYROLL_PATH}?id_pegawai=EMP-011` |
 
 `POST /api/leave` (`jenis_cuti`: tahunan/sakit/penting/melahirkan/lainnya; `tanggal_selesai ≥ tanggal_mulai`):
 ```json
@@ -477,14 +540,14 @@ SCM **tidak menyimpan** data cuti/gaji. Semua memakai `hrm_employee_id` pengguna
 ```
 Payload yang dikirim SCM ke HRM:
 ```json
-{ "sumber": "SCM", "id_pegawai": "EMP-002", "jenis_cuti": "tahunan",
+{ "sumber": "SCM", "id_pegawai": "EMP-011", "jenis_cuti": "tahunan",
   "tanggal_mulai": "2026-12-20", "tanggal_selesai": "2026-12-22", "alasan": "Liburan keluarga" }
 ```
 Respons HRM yang diharapkan: `{ "id_cuti": "CUTI-0001", "status": "diajukan" }` (boleh di dalam `data`).
 
 `GET /api/payroll`:
 ```json
-{ "status": "sukses", "pesan": "Berhasil", "id_pegawai": "EMP-002", "total": 3,
+{ "status": "sukses", "pesan": "Berhasil", "id_pegawai": "EMP-011", "total": 3,
   "data": [ { "periode": "2026-11", "gaji_pokok": 8000000.0, "tunjangan": 1500000.0, "potongan": 420000.0,
               "total": 9080000.0, "status_bayar": "dibayar" } ] }
 ```
@@ -557,12 +620,12 @@ Mock hanya untuk uji internal, data cuti & tagihan disimpan di memori (hilang sa
 | GET | `/mock/{crm,hrm,keuangan}/health` | Health mock |
 | POST | `/mock/crm/kirim-rekap` | Mock CRM mengirim rekap ke `POST /v1/pemutaran/rekap` (HTTP sungguhan) |
 | GET | `/mock/crm/v1/permintaan-lisensi` | Contoh data permintaan lisensi |
-| GET | `/mock/hrm/v1/pegawai?divisi=SCM` | EMP-001 Manager, EMP-002 aktif, **EMP-003 cuti**, EMP-004 aktif tanpa akun SCM |
+| GET | `/mock/hrm/v1/karyawan?divisi=LIS` (alias `/v1/pegawai`) | Divisi LIS seperti HRM asli: EMP-012 Licensing Manager, EMP-011 aktif, **EMP-010 cuti** |
 | POST / GET | `/mock/hrm/v1/cuti` | Terima pengajuan cuti (status awal `diajukan`) / riwayat (`?id_pegawai=`) |
 | POST | `/mock/hrm/cuti/{id}/putuskan?status=disetujui\|ditolak` | Simulasi keputusan cuti oleh HRM |
 | POST / GET | `/mock/keuangan/v1/royalti` | Terima / lihat tagihan royalti dari SCM |
 | POST | `/mock/keuangan/bayar/{id}` | Mock Keuangan memanggil `PUT /v1/royalti/{id}/status` |
 | POST / GET | `/mock/keuangan/v1/pembelian-lisensi` | Terima / lihat tagihan pembelian lisensi |
 | POST | `/mock/keuangan/bayar-lisensi/{id}` | Mock Keuangan memanggil `PUT /v1/pembelian-lisensi/{id}/status` |
-| GET | `/mock/keuangan/v1/gaji?id_pegawai=EMP-002` | Gaji 3 periode terakhir (angka contoh) |
+| GET | `/mock/keuangan/v1/gaji?id_pegawai=EMP-011` | Gaji 3 periode terakhir (angka contoh) |
 | POST | `/mock/{hrm,keuangan}/fail?on=1` | Mode gagal (respons 503) untuk semua endpoint mock sistem tsb; `on=0` untuk normal |

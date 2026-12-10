@@ -4,7 +4,7 @@
 - SCM, CRM, HRM, dan Keuangan masing-masing punya **server dan database sendiri**.
 - Semua pertukaran data lewat **REST API JSON** — tidak ada yang membaca database kelompok lain.
 - Setiap kelompok membagikan: **URL Ngrok**, **token API**, dan **dokumen format JSON**.
-- SCM membagikan: URL Ngrok SCM, `SCM_API_TOKEN`, dan `docs/API.md`.
+- SCM membagikan: URL Ngrok SCM, pasangan `client_id`/`client_secret` OAuth per kelompok (dari `SCM_CLIENTS`), dan `docs/API.md`.
 
 ### Checklist kesepakatan dengan kelompok lain
 | Dengan | Yang perlu disepakati | Diatur di SCM lewat |
@@ -12,7 +12,7 @@
 | CRM | Format rekap (`periode`, `items[].id_lagu/negara/jumlah_pemutaran`), jadwal kirim rekap, header `X-Client-System: CRM` | — (CRM memanggil SCM) |
 | CRM (opsional) | Endpoint data permintaan lisensi `{judul, artis, jumlah_permintaan, negara}` | `CRM_BASE_URL`, `CRM_DEMAND_PATH`, `CRM_API_TOKEN`, fungsi `_norm_demand()` |
 | Keuangan | URL + path penerima tagihan royalti & pembelian lisensi, token, nama field payload, field nomor tagihan, nilai status pembayaran; endpoint gaji per pegawai | `KEUANGAN_BASE_URL`, `KEUANGAN_ROYALTY_PATH`, `KEUANGAN_LICENSE_PATH`, `KEUANGAN_PAYROLL_PATH`, `KEUANGAN_API_TOKEN`, fungsi `build_finance_payload()`, `build_license_purchase_payload()`, `_norm_payroll()` |
-| HRM | Endpoint daftar pegawai divisi SCM + status `aktif`/`cuti`, endpoint pengajuan & riwayat cuti, **ID pegawai** (`EMP-xxx`) yang dipakai di kolom `users.hrm_employee_id` | `HRM_BASE_URL`, `HRM_EMPLOYEE_PATH`, `HRM_LEAVE_PATH`, `HRM_DIVISION`, `HRM_API_TOKEN`, fungsi `_norm_employee()`, `_norm_leave()` |
+| HRM | Endpoint daftar pegawai divisi LIS + status `aktif`/`cuti`, endpoint pengajuan & riwayat cuti, **ID pegawai** (`EMP-xxx`) yang dipakai di kolom `users.hrm_employee_id` | `HRM_BASE_URL`, `HRM_EMPLOYEE_PATH`, `HRM_LEAVE_PATH`, `HRM_DIVISION`, `HRM_API_TOKEN`, fungsi `_norm_employee()`, `_norm_leave()` |
 
 Jika kelompok lain memakai nama field berbeda (mis. `amount` bukan `total_royalti`), ubah **hanya** fungsi
 `build_*_payload()` / `_norm_*()` di `services/integration_service.py`. Parser respons sudah toleran: data boleh di
@@ -59,7 +59,7 @@ Bukti: Log API berisi `KELUAR SCM → Keuangan 201` lalu `MASUK Keuangan → SCM
 ### Skenario 4 — Kontrak hampir habis → negosiasi oleh pegawai SCM → pembelian lisensi
 ```
 SCM: LIC-003 berakhir 15 hari lagi → status "hampir habis" → notifikasi lonceng untuk Manager
-Manager [Buat negosiasi] ─▶ SCM ──GET {HRM}/v1/pegawai?divisi=SCM──▶ HRM   (cek EMP-002 tidak cuti)
+Manager [Buat negosiasi] ─▶ SCM ──GET {HRM}/v1/karyawan?divisi=LIS──▶ HRM   (cek EMP-011 tidak cuti)
                           SCM: NEG-0002 ditugaskan → notifikasi ke pegawai Sinta
 Pegawai [Mulai] → [Kirim hasil sepakat, biaya Rp15.000.000] → menunggu persetujuan → notifikasi ke Manager
 Manager [Setujui] → SCM membuat LIC-008 (mulai sehari setelah LIC-003) + BLI-0001 "belum diajukan"
@@ -72,8 +72,8 @@ Jika pegawai yang dipilih **cuti** di HRM → `409`; jika HRM tidak dapat dihubu
 ```
 Pegawai [Ajukan cuti] ─▶ SCM ──POST {HRM}/v1/cuti {sumber, id_pegawai, jenis_cuti, tanggal_mulai, tanggal_selesai, alasan}──▶ HRM
                         SCM ◀── 201 {id_cuti: CUTI-0001, status: diajukan}
-Halaman Cuti      ─▶ SCM ──GET {HRM}/v1/cuti?id_pegawai=EMP-002──▶ HRM        (riwayat + status)
-Halaman Gaji Saya ─▶ SCM ──GET {KEUANGAN}/v1/gaji?id_pegawai=EMP-002──▶ Keuangan
+Halaman Cuti      ─▶ SCM ──GET {HRM}/v1/cuti?id_pegawai=EMP-011──▶ HRM        (riwayat + status)
+Halaman Gaji Saya ─▶ SCM ──GET {KEUANGAN}/v1/gaji?id_pegawai=EMP-011──▶ Keuangan
 ```
 SCM tidak menyimpan data cuti/gaji; jika sistem tujuan gagal, halaman menampilkan pesan `502` yang jelas.
 
@@ -98,23 +98,26 @@ Sama untuk pembelian lisensi (halaman **Pembelian lisensi** → **Kirim ulang**)
    PUBLIC_BASE_URL=https://scm-kelompok.ngrok-free.app
    MOCK_MODE=false
    KEUANGAN_BASE_URL=https://keuangan-kelompok.ngrok-free.app
-   KEUANGAN_API_TOKEN=<token dari kelompok Keuangan>
+   KEUANGAN_CLIENT_SECRET=<secret untuk client "scm" dari kelompok Keuangan>
    KEUANGAN_ROYALTY_PATH=/v1/royalti              # sesuaikan dengan endpoint Keuangan
    KEUANGAN_LICENSE_PATH=/v1/pembelian-lisensi
    KEUANGAN_PAYROLL_PATH=/v1/gaji
    HRM_BASE_URL=https://hrm-kelompok.ngrok-free.app
-   HRM_API_TOKEN=<token dari kelompok HRM>
-   HRM_EMPLOYEE_PATH=/v1/pegawai                  # sesuaikan dengan endpoint HRM
+   HRM_CLIENT_SECRET=<secret untuk client "scm" dari kelompok HRM>
+   HRM_EMPLOYEE_PATH=/v1/karyawan                 # sesuaikan dengan endpoint HRM
    HRM_LEAVE_PATH=/v1/cuti
-   HRM_DIVISION=SCM
+   HRM_DIVISION=LIS
    CRM_BASE_URL=https://crm-kelompok.ngrok-free.app
-   CRM_API_TOKEN=<token dari kelompok CRM, jika endpoint permintaan lisensi memerlukan>
-   CRM_DEMAND_PATH=/v1/permintaan-lisensi
+   CRM_CLIENT_SECRET=<secret untuk client "scm" dari kelompok CRM>
+   CRM_DEMAND_PATH=                               # kosongkan jika CRM tidak punya endpoint ini
+   SCM_CLIENTS=crm:<secret>,hrm:<secret>,keuangan:<secret>   # secret yang SCM berikan ke kelompok lain
    ```
-   Jika endpoint health kelompok lain berbeda, ubah `*_HEALTH_PATH`.
+   Jika endpoint health / token kelompok lain berbeda, ubah `*_HEALTH_PATH` / `*_TOKEN_PATH`.
+   Jika suatu kelompok belum memakai OAuth, kosongkan `*_CLIENT_SECRET` dan isi `*_API_TOKEN`.
 3. Restart Flask. Indikator di header menjadi hijau jika server kelompok lain dapat dihubungi.
-4. Bagikan URL SCM + `SCM_API_TOKEN` ke CRM dan Keuangan (HRM hanya dipanggil oleh SCM).
-5. Pastikan `users.hrm_employee_id` akun SCM sama dengan ID pegawai di HRM (akun demo: EMP-001..EMP-003).
+4. Bagikan URL SCM + pasangan `client_id`/`client_secret` milik masing-masing kelompok (dari `SCM_CLIENTS`).
+5. Pastikan `users.hrm_employee_id` akun SCM sama dengan ID pegawai di HRM: isi `DEMO_HRM_IDS=<admin>,<sinta>,<budi>` di `.env`
+   (default: EMP-012,EMP-011,EMP-010 = divisi LIS di HRM), lalu restart. Nilai ini juga dipakai saat Reset data demo.
 6. Uji berpasangan: CRM (skenario 1–2), Keuangan (skenario 3–4), HRM (skenario 4 & 4b). Simpan tangkapan layar Log API sebagai bukti.
 7. **Jangan** menyatakan integrasi berhasil sebelum Log API menunjukkan request dari/ke URL kelompok lain dengan status 2xx.
 
@@ -177,7 +180,7 @@ Setiap request memiliki **Tests** otomatis (cek status code & format JSON). Jala
 | 8 | Ajukan ke Keuangan (mock) → diajukan; PUT status → dibayar | ✅ |
 | 9 | Keuangan mode gagal → gagal kirim → kirim ulang → diajukan | ✅ |
 | 10 | Lonceng Manager: LIC-003 hampir habis & LIC-005 kedaluwarsa | ✅ |
-| 10a | EMP-003 cuti → tidak bisa dipilih; dipaksa lewat API → 409; HRM mati → 502 | ✅ |
+| 10a | EMP-010 cuti → tidak bisa dipilih; dipaksa lewat API → 409; HRM mati → 502 | ✅ |
 | 10b | Negosiasi LIC-003 → pegawai mulai & kirim hasil (biaya Rp15 jt) → disetujui → LIC-008 mulai sehari setelah LIC-003, BLI-0001 belum diajukan, notifikasi LIC-003 hilang | ✅ |
 | 10c | BLI-0001 diajukan → bayar-lisensi mock → dibayar; mode gagal → gagal kirim → kirim ulang berhasil | ✅ |
 | 10d | Cuti pegawai → status diajukan; Gaji Saya menampilkan 3 periode mock | ✅ |
