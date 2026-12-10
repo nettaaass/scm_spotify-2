@@ -15,7 +15,7 @@ from routes.common import (client_label, current_user, err, external_or_manager,
                            token_required, valid_token)
 from routes.songs import list_songs_data
 from services import license_service as ls
-from services.integration_service import log_activity, submit_license_purchase, submit_royalty
+from services.integration_service import forget_tokens, log_activity, rupiah, submit_license_purchase, submit_royalty
 from services.purchase_service import get_purchase
 from services.royalty_service import get_royalty, process_recap
 
@@ -84,7 +84,7 @@ def rekap():
     except ValueError as e:
         g.log_msg = f"Rekap ditolak: {e}"
         return err(str(e), 422)
-    total = sum(a["total_royalti"] for a in accepted)
+    total = rupiah(sum(a["total_royalti"] for a in accepted))
     g.log_msg = f"Rekap {period}: {len(accepted)} diterima, {len(rejected)} ditolak, royalti Rp{total:,.0f}".replace(",", ".")
     data = {"periode": period, "diterima": accepted, "ditolak": rejected,
             "jumlah_diterima": len(accepted), "jumlah_ditolak": len(rejected), "total_royalti": total}
@@ -125,7 +125,7 @@ def royalti_detail(rid):
         "id_royalti": r["id"], "periode": r["period"], "id_pemasok": r["supplier_id"],
         "nama_pemasok": r["supplier_name"], "id_lagu": r["song_id"], "judul_lagu": r["song_title"],
         "negara": r["country"], "id_kontrak": r["license_id"], "jumlah_pemutaran": r["play_count"],
-        "tarif_per_pemutaran": r["rate"], "total_royalti": r["amount"], "mata_uang": "IDR",
+        "tarif_per_pemutaran": rupiah(r["rate"]), "total_royalti": rupiah(r["amount"]), "mata_uang": "IDR",
         "status_pembayaran": r["payment_status"], "referensi_keuangan": r["finance_ref"],
         "referensi_pembayaran": r["payment_ref"], "tanggal_bayar": r["paid_at"],
     })
@@ -206,8 +206,8 @@ def _purchase_json(p):
         "id_pemasok": p["supplier_id"], "nama_pemasok": p["supplier_name"],
         "id_kontrak": p["license_id"], "id_kontrak_lama": p["old_license_id"],
         "tanggal_mulai": p["license_start_date"], "tanggal_berakhir": p["license_end_date"],
-        "wilayah": p["license_territories"].split(","), "tarif_royalti": p["license_rate"],
-        "nominal": p["amount"], "mata_uang": "IDR",
+        "wilayah": p["license_territories"].split(","), "tarif_royalti": rupiah(p["license_rate"]),
+        "nominal": rupiah(p["amount"]), "mata_uang": "IDR",
         "status_pembayaran": p["payment_status"], "referensi_keuangan": p["finance_ref"],
         "referensi_pembayaran": p["payment_ref"], "tanggal_bayar": p["paid_at"],
     }
@@ -253,10 +253,16 @@ def pembelian_ajukan(pid):
 @bp.post("/demo/reset")
 @token_required
 def demo_reset():
-    u = current_user()  # token OAuth sistem lain tidak boleh mereset data
-    if not valid_token() and not (u and u["role"] == "manager"):
-        return err("Akses ditolak: reset data demo hanya untuk Manager", 403)
+    # Boleh: login Manager, SCM_API_TOKEN, atau client 'demo' (skrip demo bersama, sesuai Grand Design).
+    # Client crm / hrm / keuangan tidak boleh mereset data SCM.
+    u = current_user()
+    if not (valid_token() or partner_client() == "demo" or (u and u["role"] == "manager")):
+        return err("Akses ditolak: reset data demo hanya untuk Manager atau client 'demo'", 403)
     db = get_db()
     reset_demo(db, current_app.config)
+    forget_tokens()                   # token OAuth ke sistem lain diminta ulang
+    if current_app.config["MOCK_MODE"]:
+        from routes.mock import reset_store
+        reset_store()                 # data mock (cuti, tugas, tagihan) ikut kembali kosong
     g.log_msg = "Data demo direset ke kondisi awal"
     return ok(message="Data demo berhasil direset ke kondisi awal (seed)")

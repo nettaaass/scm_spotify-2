@@ -85,6 +85,7 @@ async function detail(id) {
       <tr><td>Jenis</td><td>${esc(cap(n.type))} ${pill(n.status)}</td></tr>
       <tr><td>Pemasok / cakupan</td><td>${esc(n.supplier_id)} — ${esc(n.supplier_name)} · ${n.song_id ? esc(n.song_id + " " + (n.song_title || "")) : "semua lagu"}</td></tr>
       <tr><td>Ditugaskan</td><td>${esc(n.assigned_to_name)} (${esc(n.assigned_to_employee_id || "-")}) oleh ${esc(n.assigned_by_name)}</td></tr>
+      ${n.tugas_hrm && n.tugas_hrm.aktif ? `<tr><td>Tugas di HRM</td><td id="hrmTask">${hrmTaskText(n.tugas_hrm)} <span class="sub">memuat status…</span></td></tr>` : ""}
       <tr><td>Tenggat</td><td>${fmtDate(n.due_date)}</td></tr>
       ${licRows(n.kontrak_lama, "Kontrak lama")}
       <tr><td>Usulan hasil</td><td>${proposalText(n)}</td></tr>
@@ -93,6 +94,23 @@ async function detail(id) {
       ${b ? `<tr><td>Pembelian lisensi</td><td><b>${esc(b.id)}</b> ${fmtRp(b.amount)} ${pill(b.payment_status)} <a href="/purchases">buka</a></td></tr>` : ""}
       <tr><td>Waktu</td><td class="mono">dibuat ${fmtTime(n.created_at)} · mulai ${fmtTime(n.started_at)}<br>dikirim ${fmtTime(n.submitted_at)} · diputuskan ${fmtTime(n.decided_at)}</td></tr>
     </table></div>`});
+  if (n.tugas_hrm && n.tugas_hrm.aktif) {
+    try {
+      const t = (await api("GET", `/api/negotiations/${n.id}/hrm-task`)).data;
+      const cell = $("#hrmTask");
+      if (cell) cell.innerHTML = hrmTaskText(t);
+    } catch (e) { const cell = $("#hrmTask"); if (cell) cell.innerHTML = hrmTaskText(n.tugas_hrm); }
+  }
+}
+
+function hrmTaskText(t) {
+  if (!t.tugas_id) return t.error ? `<span style="color:var(--red)">Belum tercatat di HRM: ${esc(t.error)}</span>`
+                                  : `<span class="sub">Belum tercatat di HRM</span>`;
+  let s = `<b>${esc(t.tugas_id)}</b>${t.status ? " " + pill(t.status) : ""} · petugas HRM ${esc(t.nama_karyawan || "")} (${esc(t.karyawan_id || "-")})`;
+  if (t.cocok === false) s += `<br><span style="color:var(--amber)">HRM memilih petugas yang berbeda dengan penugasan di SCM.</span>`;
+  if (t.error) s += `<br><span class="sub" style="color:var(--red)">Sinkron terakhir gagal: ${esc(t.error)}</span>`;
+  if (t.error_status) s += `<br><span class="sub">Status terbaru tidak dapat diambil dari HRM.</span>`;
+  return s;
 }
 
 async function resultForm(id) {

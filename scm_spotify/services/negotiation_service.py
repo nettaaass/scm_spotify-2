@@ -10,12 +10,18 @@ Alur status:
 
 Saat disetujui: kontrak baru dibuat di tabel licenses (kontrak lama TIDAK diubah) dan,
 jika license_fee > 0, tagihan pembelian lisensi dibuat berstatus 'belum diajukan'.
+
+Integrasi HRM (tugas): saat negosiasi dibuat, SCM mencatat tugas di HRM (POST /v1/tugas, ref = NEG-xxxx)
+agar masuk KPI. Jika HRM_TASK_STATUS_PATH diisi, status tugas di HRM ikut dimajukan saat negosiasi
+dimulai / berhasil / gagal / dibatalkan. Kegagalan HRM tidak menggagalkan alur negosiasi (dicoba ulang
+pada langkah berikutnya, error disimpan di hrm_task_error).
 """
 from datetime import timedelta
 
 from database.db import next_id
 from services import license_service as ls
-from services.integration_service import fetch_employees, log_activity
+from services.integration_service import (create_hrm_task, fetch_employees, hrm_task_enabled, log_activity,
+                                          update_hrm_task_status)
 from services.purchase_service import get_purchase
 
 TYPES = ("perpanjangan", "pembelian baru")
@@ -98,7 +104,59 @@ def detail(db, neg):
     out["kontrak_lama"] = ls.enrich_license(old) if old else None
     out["kontrak_hasil"] = ls.enrich_license(new) if new else None
     out["pembelian_lisensi"] = get_purchase(db, neg["purchase_id"]) if neg.get("purchase_id") else None
+    out["tugas_hrm"] = hrm_task_info(neg)
     return out
+
+
+# ----------------------------------------------------------------- tugas di HRM
+def hrm_task_info(neg):
+    """Ringkasan tugas HRM yang tersimpan (tanpa memanggil HRM)."""
+    emp = neg.get("hrm_task_employee_id")
+    return {"aktif": hrm_task_enabled(), "tugas_id": neg.get("hrm_task_id"), "karyawan_id": emp,
+            "cocok": (emp == neg.get("assigned_to_employee_id")) if emp else None, "error": neg.get("hrm_task_error")}
+
+
+def _task_title(neg):
+    target = f"kontrak {neg['license_id']}" if neg["license_id"] else "lisensi baru"
+    return f"Negosiasi {neg['type']} {target} ({neg['supplier_name']})"
+
+
+def ensure_hrm_task(db, nid):
+    """Catat tugas negosiasi di HRM jika belum tercatat. Tidak pernah melempar error ke alur negosiasi."""
+    neg = get_negotiation(db, nid)
+    if not neg or neg["hrm_task_id"] or not hrm_task_enabled():
+        return neg
+    try:
+        ok, data, error = create_hrm_task(db, nid, _task_title(neg), neg["due_date"])
+    except Exception as e:  # pragma: no cover - jaga-jaga, alur negosiasi tidak boleh gagal karena HRM
+        ok, data, error = False, None, f"{e.__class__.__name__}: {e}"
+    if ok:
+        db.execute("UPDATE negotiations SET hrm_task_id=?, hrm_task_employee_id=?, hrm_task_error=NULL WHERE id=?",
+                   (data["tugas_id"], data["karyawan_id"], nid))
+        db.commit()
+        same = data["karyawan_id"] == neg["assigned_to_employee_id"]
+        log_activity(db, "negosiasi", f"Tugas {nid} dicatat di HRM sebagai {data['tugas_id']}"
+                     + ("" if same else f" (HRM memilih {data['karyawan_id'] or '-'}, "
+                                        f"SCM menugaskan {neg['assigned_to_employee_id'] or '-'})"))
+    else:
+        db.execute("UPDATE negotiations SET hrm_task_error=? WHERE id=?", ((error or "")[:300], nid))
+        db.commit()
+    return get_negotiation(db, nid)
+
+
+def _push_hrm_status(db, nid, status, hasil=None, catatan=None):
+    """Pastikan tugas tercatat di HRM, lalu majukan statusnya (jika HRM_TASK_STATUS_PATH diisi)."""
+    neg = ensure_hrm_task(db, nid)
+    if not neg or not neg["hrm_task_id"]:
+        return
+    try:
+        ok, error = update_hrm_task_status(db, neg["hrm_task_id"], status, hasil, catatan)
+    except Exception as e:  # pragma: no cover
+        ok, error = False, f"{e.__class__.__name__}: {e}"
+    if ok is None:
+        return
+    db.execute("UPDATE negotiations SET hrm_task_error=? WHERE id=?", (None if ok else (error or "")[:300], nid))
+    db.commit()
 
 
 def can_view(user, neg):
@@ -208,7 +266,7 @@ def create(db, user, body):
     clear_contract_notifications(db, license_id)
     db.commit()
     log_activity(db, "negosiasi", f"Negosiasi {nid} ({ntype} {target}) ditugaskan ke {staff['full_name']}")
-    return get_negotiation(db, nid)
+    return ensure_hrm_task(db, nid)
 
 
 # ----------------------------------------------------------------- alur pegawai
@@ -220,6 +278,7 @@ def start(db, user, nid):
                   updated_at=datetime('now','localtime') WHERE id=?""", (nid,))
     db.commit()
     log_activity(db, "negosiasi", f"{user['full_name']} memulai negosiasi {nid}")
+    _push_hrm_status(db, nid, "dikerjakan")
     return get_negotiation(db, nid)
 
 
@@ -284,6 +343,7 @@ def submit_result(db, user, nid, body):
     log_activity(db, "negosiasi", f"Hasil negosiasi {nid} dikirim: {hasil}")
     if hasil == "gagal":
         ls.sync_contract_notifications(db)  # kontrak kembali perlu ditindaklanjuti Manager
+        _push_hrm_status(db, nid, "selesai", "gagal", notes)
     return get_negotiation(db, nid)
 
 
@@ -330,6 +390,7 @@ def approve(db, user, nid):
         raise
     log_activity(db, "negosiasi", f"Negosiasi {nid} disetujui: kontrak baru {lid}"
                  + (f", pembelian lisensi {purchase_id} Rp{neg['license_fee']:,.0f}".replace(",", ".") if purchase_id else ""))
+    _push_hrm_status(db, nid, "selesai", "berhasil", f"Kontrak baru {lid}")
     return get_negotiation(db, nid)
 
 
@@ -360,4 +421,5 @@ def cancel(db, user, nid, reason=None):
     db.commit()
     log_activity(db, "negosiasi", f"Negosiasi {nid} dibatalkan")
     ls.sync_contract_notifications(db)
+    _push_hrm_status(db, nid, "selesai", "dibatalkan", reason)
     return get_negotiation(db, nid)

@@ -57,6 +57,15 @@ def create_schema(conn):
     conn.commit()
 
 
+def migrate(conn):
+    """Tambah kolom baru ke database lama tanpa menghapus data."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(negotiations)")}
+    for name in ("hrm_task_id", "hrm_task_employee_id", "hrm_task_error"):
+        if name not in cols:
+            conn.execute(f"ALTER TABLE negotiations ADD COLUMN {name} TEXT")
+    conn.commit()
+
+
 def is_empty(conn):
     return conn.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0] == 0
 
@@ -74,6 +83,7 @@ def init_app(app):
     conn = connect(app.config["DATABASE_PATH"])
     try:
         create_schema(conn)
+        migrate(conn)
         if is_empty(conn):
             seed(conn, app.config)
             print(" * Database baru dibuat dan diisi data awal (seed).")

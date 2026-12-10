@@ -29,14 +29,20 @@ import uuid
 from datetime import date, timedelta
 
 import requests
-from flask import Blueprint, current_app, request
+from flask import Blueprint, current_app, jsonify, request
 
 from routes.common import err, login_or_token_required, ok
 
 bp = Blueprint("mock", __name__, url_prefix="/mock")
 
 # Penyimpanan sementara di memori (hilang saat server restart) — cukup untuk simulasi
-_STORE = {"cuti": [], "keuangan": {}, "keuangan_lisensi": {}}
+_STORE = {"cuti": [], "keuangan": {}, "keuangan_lisensi": {}, "tugas": []}
+
+
+def reset_store():
+    """Kosongkan data mock (dipanggil saat Reset data demo)."""
+    _STORE["cuti"].clear(); _STORE["tugas"].clear()
+    _STORE["keuangan"].clear(); _STORE["keuangan_lisensi"].clear()
 
 # Pegawai divisi LIS (Lisensi Konten), sama dengan seed HRM kelompok besar. EMP-010 sedang cuti.
 # Format mengikuti HRM asli (field karyawan_id).
@@ -157,6 +163,57 @@ def hrm_leave_list():
     emp = (request.args.get("id_pegawai") or "").strip()
     data = [c for c in _STORE["cuti"] if not emp or c["id_pegawai"] == emp]
     return ok(data, total=len(data))
+
+
+@bp.post("/hrm/v1/tugas")
+def hrm_task_create():
+    """Meniru POST /v1/tugas HRM: pilih karyawan aktif di divisi dengan tugas terbuka paling sedikit."""
+    if _FAIL["hrm"]:
+        return _down("hrm")
+    data = request.get_json(silent=True)
+    required = ("ref", "dari", "divisi", "tenggat", "judul")
+    if not isinstance(data, dict) or any(not str(data.get(k) or "").strip() for k in required):
+        return jsonify({"error": "Field wajib belum lengkap: " + ", ".join(required)}), 400
+    old = next((t for t in _STORE["tugas"] if t["dari"] == data["dari"] and t["ref"] == data["ref"]), None)
+    if old:
+        return jsonify({"error": f"Tugas dengan ref {data['ref']} sudah tercatat", "tugas_id": old["tugas_id"]}), 409
+    candidates = [e for e in _EMPLOYEES if e["divisi"] == data["divisi"] and e["status"] == "aktif"]
+    if not candidates:
+        return jsonify({"error": f"Divisi {data['divisi']} tidak memiliki karyawan aktif"}), 400
+    load = lambda e: sum(1 for t in _STORE["tugas"] if t["karyawan_id"] == e["karyawan_id"] and t["status"] != "selesai")
+    pick = min(candidates, key=lambda e: (load(e), e["karyawan_id"]))
+    rec = {"tugas_id": f"TSK-{len(_STORE['tugas']) + 1:04d}", "ref": data["ref"], "dari": data["dari"],
+           "divisi": data["divisi"], "judul": data["judul"], "tenggat": data["tenggat"], "status": "baru",
+           "karyawan_id": pick["karyawan_id"], "nama_karyawan": pick["nama"]}
+    _STORE["tugas"].append(rec)
+    return jsonify({k: rec[k] for k in ("tugas_id", "karyawan_id", "nama_karyawan", "status")}), 201
+
+
+@bp.get("/hrm/v1/tugas/<tugas_id>")
+def hrm_task_get(tugas_id):
+    if _FAIL["hrm"]:
+        return _down("hrm")
+    rec = next((t for t in _STORE["tugas"] if t["tugas_id"] == tugas_id), None)
+    return (jsonify(rec), 200) if rec else (jsonify({"error": f"Tugas {tugas_id} tidak ditemukan"}), 404)
+
+
+@bp.put("/hrm/v1/tugas/<tugas_id>/status")
+def hrm_task_status(tugas_id):
+    """Endpoint usulan (docs/USULAN_UNTUK_HRM.md): status hanya maju baru -> dikerjakan -> selesai."""
+    if _FAIL["hrm"]:
+        return _down("hrm")
+    rec = next((t for t in _STORE["tugas"] if t["tugas_id"] == tugas_id), None)
+    if not rec:
+        return jsonify({"error": f"Tugas {tugas_id} tidak ditemukan"}), 404
+    order = ["baru", "dikerjakan", "selesai"]
+    new = str((request.get_json(silent=True) or {}).get("status") or "")
+    if new not in order:
+        return jsonify({"error": "status harus dikerjakan atau selesai"}), 400
+    if order.index(new) <= order.index(rec["status"]):
+        return jsonify({"error": f"Tugas {tugas_id} sudah berstatus {rec['status']}", "status": rec["status"]}), 409
+    rec["status"] = new
+    rec["hasil"] = (request.get_json(silent=True) or {}).get("hasil")
+    return jsonify(rec), 200
 
 
 @bp.post("/hrm/cuti/<leave_id>/putuskan")

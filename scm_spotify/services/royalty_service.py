@@ -7,6 +7,7 @@ pada periode pemutaran (kontrak khusus lagu diprioritaskan).
 """
 from database.db import next_id
 from services import license_service as ls
+from services.money import rupiah
 
 PAYMENT_STATUSES = ("belum diajukan", "gagal kirim", "diajukan", "diproses", "dibayar", "ditolak")
 
@@ -111,7 +112,7 @@ def process_recap(db, payload, source="CRM"):
             accepted.append({
                 "id_royalti": rid, "id_lagu": song["id"], "negara": country, "periode": period,
                 "jumlah_pemutaran": plays, "id_kontrak": lic["id"],
-                "tarif_per_pemutaran": lic["royalty_rate"], "total_royalti": amount,
+                "tarif_per_pemutaran": rupiah(lic["royalty_rate"]), "total_royalti": rupiah(amount),
             })
         except (ValueError, LookupError, FileExistsError, PermissionError) as e:
             code = {LookupError: "TIDAK_DITEMUKAN", FileExistsError: "DUPLIKAT",

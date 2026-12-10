@@ -62,14 +62,14 @@ def create_app(overrides=None):
     @app.errorhandler(HTTPException)
     def _http_error(e):
         if _is_api():
-            return jsonify({"status": "error", "kode": e.code, "pesan": e.description}), e.code
+            return jsonify({"status": "error", "kode": e.code, "pesan": e.description, "error": e.description}), e.code
         return e
 
     @app.errorhandler(Exception)
     def _server_error(e):
         app.logger.exception("Error tidak terduga")
         if _is_api():
-            return jsonify({"status": "error", "kode": 500,
+            return jsonify({"status": "error", "kode": 500, "error": "Terjadi kesalahan pada server SCM",
                             "pesan": "Terjadi kesalahan pada server SCM", "detail": str(e)}), 500
         return "Terjadi kesalahan pada server SCM", 500
 

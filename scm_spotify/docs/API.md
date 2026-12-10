@@ -67,8 +67,11 @@ ngrok-skip-browser-warning: true
 // sukses
 { "status": "sukses", "pesan": "…", "data": { … } }
 // error
-{ "status": "error", "kode": 422, "pesan": "…", "detail": { … } }
+{ "status": "error", "kode": 422, "pesan": "…", "error": "…", "detail": { … } }
 ```
+Key `error` (isi sama dengan `pesan`) disediakan untuk format kontrak bersama `{"error": "pesan"}`.
+Nilai uang (`total_royalti`, `nominal`, `tarif_*`) dikirim sebagai **integer** (`500000`, bukan `500000.0`);
+hanya tarif pecahan seperti `12.5` yang tetap desimal.
 
 | Kode | Arti |
 |---|---|
@@ -99,7 +102,7 @@ ngrok-skip-browser-warning: true
 | Keuangan → SCM | GET | `/v1/pembelian-lisensi/{id}` | Detail tagihan pembelian lisensi |
 | Keuangan → SCM | PUT | `/v1/pembelian-lisensi/{id}/status` | Update status pembayaran pembelian lisensi |
 | SCM → Keuangan | POST | `/v1/pembelian-lisensi/{id}/ajukan` | Memicu SCM mengirim tagihan pembelian lisensi |
-| – | POST | `/v1/demo/reset` | Reset data demo (`SCM_API_TOKEN` atau login Manager; token OAuth ditolak) |
+| – | POST | `/v1/demo/reset` | Reset data demo SCM: login Manager, `SCM_API_TOKEN`, atau client `demo` (skrip demo bersama). Client crm/hrm/keuangan → `403` |
 
 Endpoint yang **dipanggil SCM** di server kelompok lain (dapat diatur di `.env`):
 
@@ -110,6 +113,9 @@ Endpoint yang **dipanggil SCM** di server kelompok lain (dapat diatur di `.env`)
 | Keuangan | GET | `{KEUANGAN_BASE_URL}{KEUANGAN_PAYROLL_PATH}?id_pegawai=EMP-011` (default `/v1/gaji`) | `KEUANGAN_PAYROLL_PATH` |
 | HRM | GET | `{HRM_BASE_URL}{HRM_EMPLOYEE_PATH}?divisi=LIS` (default `/v1/karyawan`) | `HRM_BASE_URL`, `HRM_EMPLOYEE_PATH`, `HRM_DIVISION` |
 | HRM | POST | `{HRM_BASE_URL}{HRM_LEAVE_PATH}` (default `/v1/cuti`) | `HRM_LEAVE_PATH` |
+| HRM | POST | `{HRM_BASE_URL}{HRM_TASK_PATH}` (default `/v1/tugas`) saat negosiasi dibuat | `HRM_TASK_PATH` (kosong = nonaktif) |
+| HRM | GET | `{HRM_BASE_URL}{HRM_TASK_PATH}/{tugas_id}` (status tugas, di detail negosiasi) | `HRM_TASK_PATH` |
+| HRM | PUT | `{HRM_BASE_URL}{HRM_TASK_STATUS_PATH}` (usulan, mis. `/v1/tugas/{id}/status`) | `HRM_TASK_STATUS_PATH` (kosong = tidak dikirim) |
 | HRM | GET | `{HRM_BASE_URL}{HRM_LEAVE_PATH}?id_pegawai=EMP-011` | `HRM_LEAVE_PATH` |
 | CRM | GET | `{CRM_BASE_URL}{CRM_DEMAND_PATH}` (default `/v1/permintaan-lisensi`, opsional; kosongkan untuk menonaktifkan) | `CRM_BASE_URL`, `CRM_DEMAND_PATH` |
 | Semua | POST | `{BASE_URL}{*_TOKEN_PATH}` (default `/oauth/token`) | `*_CLIENT_ID`, `*_CLIENT_SECRET`, `*_TOKEN_PATH` |
@@ -443,6 +449,7 @@ Siklus: `ditugaskan → berlangsung → menunggu persetujuan → berhasil`; caba
 | POST | `/api/negotiations/{id}/start` | pegawai pemilik | `ditugaskan → berlangsung` |
 | POST | `/api/negotiations/{id}/result` | pegawai pemilik | Kirim hasil `sepakat` / `gagal` |
 | POST | `/api/negotiations/{id}/approve` | manager | Buat kontrak baru (+ tagihan jika ada biaya) |
+| GET | `/api/negotiations/{id}/hrm-task` | sesuai akses | Status tugas di HRM (live). Manager: catat ulang ke HRM jika belum tercatat |
 | POST | `/api/negotiations/{id}/reject` | manager | Body `{"alasan": "..."}` → kembali `berlangsung` |
 | POST | `/api/negotiations/{id}/cancel` | manager | Body opsional `{"alasan": "..."}` → `dibatalkan` |
 
@@ -486,6 +493,22 @@ wilayah & tarif sama). Usulan divalidasi dengan aturan kontrak (tanggal, tarif, 
 **Setujui** — `POST /api/negotiations/{id}/approve` (tanpa body). Dalam satu transaksi: kontrak baru dibuat di
 `licenses` (kontrak lama **tidak diubah**; notes `"Perpanjangan LIC-003 (NEG-0002)"`), negosiasi `berhasil` dengan
 `result_license_id`, dan bila `license_fee > 0` dibuat `license_purchases` berstatus `belum diajukan`.
+
+**Tugas di HRM.** Saat negosiasi dibuat, SCM mencatatnya sebagai tugas di HRM supaya masuk KPI:
+```json
+POST {HRM_BASE_URL}/v1/tugas
+{ "ref": "NEG-0003", "dari": "scm", "divisi": "LIS", "tenggat": "2026-12-17",
+  "judul": "Negosiasi perpanjangan kontrak LIC-003 (Sora Sound Label)" }
+```
+- `tugas_id` dan karyawan yang dipilih HRM disimpan (`hrm_task_id`, `hrm_task_employee_id`). Jika HRM memilih
+  karyawan yang berbeda dengan penugasan di SCM, detail negosiasi menampilkan peringatan.
+- Jawaban `409` (ref sudah ada) dianggap berhasil. Jika HRM tidak dapat dihubungi, negosiasi **tetap dibuat**;
+  error disimpan di `hrm_task_error` dan pencatatan dicoba ulang pada langkah berikutnya.
+- Jika `HRM_TASK_STATUS_PATH` diisi, SCM juga memajukan status tugas di HRM: Mulai → `dikerjakan`;
+  disetujui → `selesai` (`hasil: berhasil`); hasil gagal → `selesai` (`hasil: gagal`); dibatalkan →
+  `selesai` (`hasil: dibatalkan`). Jika kosong, petugas HR memajukan status di HRM secara manual.
+- Siapa yang memilih pengerja dan pengecualian manager LIS masih menunggu kesepakatan dengan HRM
+  (lihat `docs/USULAN_UNTUK_HRM.md`). Saat ini Manager SCM tetap memilih pegawai.
 ```json
 { "status": "sukses", "pesan": "Negosiasi NEG-0002 disetujui, kontrak baru LIC-008 dibuat dan tagihan pembelian lisensi BLI-0001 disiapkan",
   "data": { "id": "NEG-0002", "status": "berhasil", "result_license_id": "LIC-008",
@@ -621,6 +644,8 @@ Mock hanya untuk uji internal, data cuti & tagihan disimpan di memori (hilang sa
 | POST | `/mock/crm/kirim-rekap` | Mock CRM mengirim rekap ke `POST /v1/pemutaran/rekap` (HTTP sungguhan) |
 | GET | `/mock/crm/v1/permintaan-lisensi` | Contoh data permintaan lisensi |
 | GET | `/mock/hrm/v1/karyawan?divisi=LIS` (alias `/v1/pegawai`) | Divisi LIS seperti HRM asli: EMP-012 Licensing Manager, EMP-011 aktif, **EMP-010 cuti** |
+| POST / GET | `/mock/hrm/v1/tugas`, `/mock/hrm/v1/tugas/{id}` | Tugas seperti HRM asli (pilih karyawan aktif dengan tugas terbuka paling sedikit) |
+| PUT | `/mock/hrm/v1/tugas/{id}/status` | Endpoint usulan untuk HRM: status hanya maju `baru → dikerjakan → selesai` |
 | POST / GET | `/mock/hrm/v1/cuti` | Terima pengajuan cuti (status awal `diajukan`) / riwayat (`?id_pegawai=`) |
 | POST | `/mock/hrm/cuti/{id}/putuskan?status=disetujui\|ditolak` | Simulasi keputusan cuti oleh HRM |
 | POST / GET | `/mock/keuangan/v1/royalti` | Terima / lihat tagihan royalti dari SCM |

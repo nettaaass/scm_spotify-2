@@ -11,6 +11,16 @@ Saat ini SCM dan HRM sama-sama punya alur untuk pekerjaan yang sama, yaitu menug
 - `POST /v1/cuti` dan `GET /v1/cuti?id_pegawai=` dipakai menu Cuti di SCM. Keputusan cuti tetap oleh petugas HR di HRM.
 - Akun SCM sudah dihubungkan ke karyawan LIS: EMP-012 (manager di SCM), EMP-011, dan EMP-010.
 
+## Update: yang sudah dikerjakan SCM
+
+Sejak dokumen ini pertama dikirim, SCM sudah:
+- **Mengirim `POST /v1/tugas` saat negosiasi dibuat**, dengan format persis seperti contoh di bawah (`ref` = nomor negosiasi, `dari` = `scm`, `divisi` = `LIS`). Jawaban 409 (ref sudah ada) dianggap berhasil.
+- Menyimpan `tugas_id` dan karyawan pilihan HRM, lalu menampilkannya di detail negosiasi beserta status live dari `GET /v1/tugas/{id}`. Kalau HRM memilih orang yang berbeda dengan penugasan Manager SCM, SCM menampilkan peringatan.
+- Menyiapkan pengiriman status tugas (`dikerjakan` / `selesai` + `hasil`) sesuai usulan A. Fitur ini baru aktif setelah HRM menyediakan endpoint-nya; di SCM cukup mengisi `HRM_TASK_STATUS_PATH=/v1/tugas/{id}/status`.
+- Kalau HRM sedang tidak bisa dihubungi, negosiasi di SCM tetap dibuat, dan pencatatan tugas dicoba ulang pada langkah berikutnya.
+
+Yang masih menunggu jawaban HRM: nomor 1 (siapa yang memilih pengerja) dan nomor 3 (pengecualian manager LIS). Sampai ada kesepakatan, Manager SCM tetap memilih pegawai.
+
 ## Masalahnya
 
 | Keputusan | Di SCM sekarang | Di HRM sekarang |
@@ -20,7 +30,7 @@ Saat ini SCM dan HRM sama-sama punya alur untuk pekerjaan yang sama, yaitu menug
 | Hasil negosiasi (kontrak baru) | Manager SCM | – |
 | Cuti disetujui atau tidak | – (SCM hanya mengajukan) | Petugas HR |
 
-SCM belum pernah memanggil `POST /v1/tugas`. Akibatnya, tugas negosiasi tidak tercatat di HRM, dan KPI/bonus karyawan LIS tidak terhitung. Kalau nanti kedua alur berjalan tanpa kesepakatan, bisa terjadi:
+Sebelum update di atas, SCM belum memanggil `POST /v1/tugas`, sehingga tugas negosiasi tidak tercatat di HRM dan KPI/bonus karyawan LIS tidak terhitung. Sekarang tugasnya sudah tercatat, tapi selama nomor 1 dan 3 belum disepakati, masih bisa terjadi:
 - HRM menugaskan EMP-011, sementara Manager SCM menugaskan EMP-010.
 - Negosiasi sudah **berhasil** di SCM, tapi tugasnya masih `baru` di HRM, sehingga KPI tidak tercatat.
 - HRM memilih **EMP-012 (Licensing Manager)** sebagai pengerja. Padahal di SCM, EMP-012 adalah manager yang menyetujui hasil negosiasi, jadi dia akan menyetujui pekerjaannya sendiri.
@@ -91,6 +101,6 @@ Kalau usulan 1 (HRM yang memilih) dan usulan A (otomatis) disetujui, perubahan d
 1. Endpoint `PUT /v1/tugas/{id}/status`.
 2. Pengecualian manager LIS dari pemilihan pengerja.
 
-Sisanya dikerjakan SCM: memanggil `POST /v1/tugas` saat negosiasi dibuat, dan mengirim status saat negosiasi dimulai, disetujui, gagal, atau dibatalkan.
+Bagian SCM sudah siap: `POST /v1/tugas` sudah dikirim saat negosiasi dibuat, dan pengiriman status saat negosiasi dimulai, disetujui, gagal, atau dibatalkan tinggal diaktifkan begitu endpoint HRM tersedia. Kalau HRM yang memilih pengerja (usulan 1), SCM akan menugaskan negosiasi ke karyawan pilihan HRM.
 
 Mohon kabari pilihan untuk nomor 1–3. Kalau ada format yang ingin diubah (nama field, kode status), kami ikuti.

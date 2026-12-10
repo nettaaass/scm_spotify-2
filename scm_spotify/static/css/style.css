@@ -51,6 +51,9 @@ td .sub{display:block;color:var(--muted);font-size:11px}
 .btn:hover{filter:brightness(.97)}.btn:disabled{opacity:.55;cursor:not-allowed}
 .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
 .btn.danger{color:var(--red);border-color:#f2caca}
+.btn.danger:hover{background:#fdecec;filter:none}
+.resetbtn{display:inline-flex;align-items:center;gap:6px}
+.btn.loading{opacity:.6;pointer-events:none}
 .btn.sm{padding:5px 8px;font-size:10.5px}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
 .toolbar .grow{flex:1;min-width:160px}

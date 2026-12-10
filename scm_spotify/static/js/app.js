@@ -52,6 +52,7 @@ const PILL = {
   "tersedia": "ok", "tidak tersedia": "bad",
   "ditugaskan": "info", "berlangsung": "warn", "menunggu persetujuan": "warn", "berhasil": "ok", "gagal": "bad",
   "dibatalkan": "neutral", "cuti": "warn", "disetujui": "ok", "manager": "info", "pegawai": "neutral",
+  "baru": "info", "dikerjakan": "warn", "selesai": "ok",   // status tugas di HRM
 };
 const pill = (status, label) => `<span class="pill ${PILL[status] || "neutral"}">${esc(label || status.charAt(0).toUpperCase() + status.slice(1))}</span>`;
 
@@ -124,9 +125,19 @@ document.addEventListener("DOMContentLoaded", () => {
   const reset = $("#btnReset");
   if (reset) reset.onclick = async e => {
     e.preventDefault();
-    if (!await confirmDialog("Reset data demo?", "Semua data (akun, pemasok, lagu, kontrak, negosiasi, royalti, pembelian lisensi, notifikasi, log) akan dikembalikan ke data awal (seed).", "Reset")) return;
-    await run(null, () => api("POST", "/v1/demo/reset"));
-    setTimeout(() => location.reload(), 600);
+    if (!await confirmDialog("Reset data demo?",
+      "Semua data SCM (pemasok, lagu, kontrak, negosiasi, royalti, pembelian lisensi, notifikasi, dan log API) " +
+      "dikembalikan ke data awal. Akun login tetap memakai password dari .env. Data di sistem CRM, HRM, dan " +
+      "Keuangan tidak ikut berubah. Tindakan ini tidak bisa dibatalkan.", "Reset data")) return;
+    reset.classList.add("loading");
+    try {
+      await api("POST", "/v1/demo/reset");
+      toast("Data demo SCM direset ke data awal");
+      setTimeout(() => location.reload(), 800);
+    } catch (err) {
+      reset.classList.remove("loading");
+      toast(err.message, "error");
+    }
   };
 });
 

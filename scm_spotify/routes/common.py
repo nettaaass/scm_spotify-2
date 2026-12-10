@@ -27,7 +27,7 @@ def ok(data=None, message="Berhasil", code=200, **extra):
 
 
 def err(message, code=400, detail=None):
-    body = {"status": "error", "kode": code, "pesan": message}
+    body = {"status": "error", "kode": code, "pesan": message, "error": message}  # "error" = format kontrak bersama
     if detail is not None:
         body["detail"] = detail
     return jsonify(body), code

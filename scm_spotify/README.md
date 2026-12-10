@@ -30,7 +30,7 @@ Dokumentasi lain:
 | **Pemasok** | CRUD pemasok (Manager), pencarian & filter status |
 | **Katalog Lagu** | CRUD lagu (Manager), pencarian, filter pemasok & negara, filter tersedia/tidak, cek ketersediaan + alasannya |
 | **Kontrak Lisensi** | CRUD kontrak (Manager), status otomatis, kolom **negosiasi terakhir**, tombol **Buat negosiasi** |
-| **Negosiasi** | Manager: buat & tugaskan (pegawai cuti di HRM tidak bisa dipilih), setujui/tolak/batalkan, panel permintaan lisensi dari CRM. Pegawai: tugas miliknya, **Mulai**, **Kirim hasil** |
+| **Negosiasi** | Manager: buat & tugaskan (pegawai cuti di HRM tidak bisa dipilih), setujui/tolak/batalkan, panel permintaan lisensi dari CRM. Pegawai: tugas miliknya, **Mulai**, **Kirim hasil**. Setiap negosiasi juga dicatat sebagai **tugas di HRM** (`POST /v1/tugas`), status tugasnya tampil di detail negosiasi |
 | **Royalti** | Terima rekap pemutaran CRM, hitung royalti otomatis, filter, **ajukan ke Keuangan** (Manager), kirim ulang jika gagal, rincian |
 | **Pembelian Lisensi** | Tagihan hasil negosiasi berbiaya, **ajukan / kirim ulang ke Keuangan** (Manager), simulasi bayar (mock), rincian |
 | **Cuti** | Ajukan cuti ke HRM + riwayat statusnya (semua peran, tidak disimpan di SCM) |
@@ -116,7 +116,11 @@ python app.py
 Buka **http://127.0.0.1:5000** lalu login dengan salah satu akun di bagian 3.4.
 
 Database `database/scm.db` beserta tabel dan data awal **dibuat otomatis** saat pertama kali dijalankan.
-Untuk mengembalikan data ke kondisi awal: klik **Reset data demo** di sidebar, atau jalankan `python -m database.seed`.
+Untuk mengembalikan data ke kondisi awal: login sebagai Manager lalu klik tombol merah **Reset data demo** di
+kanan atas (ada konfirmasi), atau jalankan `python -m database.seed`. Reset hanya mengubah data SCM: data di
+CRM/HRM/Keuangan tidak ikut berubah, akun login tetap memakai password dari `.env`, token OAuth ke sistem lain
+diminta ulang, dan data mock dikosongkan. Skrip demo bersama juga bisa memanggil `POST /v1/demo/reset` dengan
+client `demo` (tambahkan `demo:<secret>` ke `SCM_CLIENTS`).
 
 > **Sebelum demo UAS, klik Reset data demo.** Tanggal kontrak seed dibuat relatif terhadap hari reset, sehingga
 > LIC-003 selalu "hampir habis" (15 hari lagi) dan LIC-005 "kedaluwarsa" pada hari demo.

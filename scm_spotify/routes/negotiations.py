@@ -7,7 +7,7 @@ from flask import Blueprint, current_app, request
 from database.db import get_db
 from routes.common import current_user, err, get_json, login_or_token_required, ok, require_role
 from services import negotiation_service as ns
-from services.integration_service import fetch_employees, fetch_license_demand
+from services.integration_service import fetch_employees, fetch_hrm_task, fetch_license_demand
 
 bp = Blueprint("negotiations", __name__, url_prefix="/api")
 
@@ -48,6 +48,31 @@ def get_negotiation(nid):
     if not ns.can_view(current_user(), neg):
         return err("Akses ditolak: negosiasi ini bukan tugas Anda", 403)
     return ok(ns.detail(db, neg))
+
+
+@bp.get("/negotiations/<nid>/hrm-task")
+@login_or_token_required
+def hrm_task(nid):
+    """Status tugas negosiasi di HRM (live dari GET /v1/tugas/{id}). Manager: catat ulang jika belum tercatat."""
+    db = get_db()
+    neg = ns.get_negotiation(db, nid)
+    if not neg:
+        return err(f"Negosiasi {nid} tidak ditemukan", 404)
+    user = current_user()
+    if not ns.can_view(user, neg):
+        return err("Akses ditolak: negosiasi ini bukan tugas Anda", 403)
+    if not neg["hrm_task_id"] and user["role"] == "manager":
+        neg = ns.ensure_hrm_task(db, nid)
+    info = ns.hrm_task_info(neg)
+    if info["tugas_id"]:
+        success, live, error = fetch_hrm_task(db, info["tugas_id"])
+        if success:
+            info.update(status=live["status"], nama_karyawan=live["nama_karyawan"],
+                        karyawan_id=live["karyawan_id"] or info["karyawan_id"])
+            info["cocok"] = info["karyawan_id"] == neg["assigned_to_employee_id"]
+        else:
+            info["error_status"] = error
+    return ok(info)
 
 
 @bp.post("/negotiations/<nid>/start")

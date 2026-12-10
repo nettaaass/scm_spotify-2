@@ -154,6 +154,9 @@ CREATE TABLE IF NOT EXISTS negotiations (
     started_at           TEXT,
     submitted_at         TEXT,
     decided_at           TEXT,
+    hrm_task_id          TEXT,                        -- tugas di HRM (POST /v1/tugas), contoh TSK-0005
+    hrm_task_employee_id TEXT,                        -- karyawan yang dipilih HRM untuk tugas itu
+    hrm_task_error       TEXT,                        -- error terakhir saat sinkron dengan HRM
     created_at           TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     updated_at           TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     CHECK (type = 'pembelian baru' OR license_id IS NOT NULL)

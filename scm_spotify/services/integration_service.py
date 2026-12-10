@@ -21,6 +21,7 @@ from urllib.parse import urlencode
 import requests
 from flask import current_app
 
+from services.money import rupiah  # noqa: F401  (dipakai juga oleh routes)
 from services.purchase_service import get_purchase
 from services.royalty_service import get_royalty
 
@@ -119,6 +120,12 @@ def _request_oauth_token(db, system, base_url, auth):
     return None, f"Permintaan token OAuth ditolak {system}"  # tidak tercapai; jaga-jaga
 
 
+def forget_tokens():
+    """Lupakan semua token OAuth yang tersimpan (dipakai saat reset data demo)."""
+    with _TOKEN_LOCK:
+        _TOKEN_CACHE.clear()
+
+
 def _oauth_token(db, system, base_url, auth, fresh=False):
     """Token OAuth dari cache, atau minta baru jika belum ada / kedaluwarsa / fresh=True."""
     key = (base_url.rstrip("/"), auth["token_path"], auth["client_id"], auth["client_secret"])
@@ -209,10 +216,10 @@ def build_finance_payload(royalty, supplier):
             "negara": royalty["country"],
             "id_kontrak": royalty["license_id"],
             "jumlah_pemutaran": royalty["play_count"],
-            "tarif_per_pemutaran": royalty["rate"],
+            "tarif_per_pemutaran": rupiah(royalty["rate"]),
             "rumus": f"{royalty['play_count']} x {royalty['rate']:g} = {royalty['amount']:g}",
         },
-        "total_royalti": royalty["amount"],
+        "total_royalti": rupiah(royalty["amount"]),
         "mata_uang": current_app.config["CURRENCY"],
         "tanggal_pengajuan": datetime.now().isoformat(timespec="seconds"),
         "callback_status_url": callback_url(f"/v1/royalti/{royalty['id']}/status"),
@@ -245,9 +252,9 @@ def build_license_purchase_payload(purchase, supplier, license_row):
             "tanggal_mulai": license_row["start_date"],
             "tanggal_berakhir": license_row["end_date"],
             "wilayah": license_row["territories"].split(","),
-            "tarif_royalti": license_row["royalty_rate"],
+            "tarif_royalti": rupiah(license_row["royalty_rate"]),
         },
-        "nominal": purchase["amount"],
+        "nominal": rupiah(purchase["amount"]),
         "mata_uang": current_app.config["CURRENCY"],
         "tanggal_pengajuan": datetime.now().isoformat(timespec="seconds"),
         "callback_status_url": callback_url(f"/v1/pembelian-lisensi/{purchase['id']}/status"),
@@ -469,6 +476,56 @@ def fetch_license_demand(db):
     if items is None:
         return False, None, "Format respons permintaan lisensi dari CRM tidak dikenali"
     return True, [_norm_demand(d) for d in items if isinstance(d, dict)], None
+
+
+# ----------------------------------------------------------------- tugas negosiasi di HRM
+def hrm_task_enabled():
+    return bool(current_app.config["HRM_TASK_PATH"])
+
+
+def create_hrm_task(db, ref, judul, tenggat):
+    """POST /v1/tugas ke HRM (HRM memilih karyawan divisi HRM_DIVISION).
+    Return (ok, {tugas_id, karyawan_id, nama_karyawan, status}|None, error). 409 (ref sudah ada) = ok."""
+    cfg = current_app.config
+    payload = {"ref": ref, "dari": "scm", "divisi": cfg["HRM_DIVISION"], "tenggat": tenggat, "judul": judul[:200]}
+    ok, code, body, err = call_external(db, "HRM", "POST", cfg["HRM_BASE_URL"], cfg["HRM_TASK_PATH"], payload)
+    if not ok and code != 409:
+        return False, None, err
+    obj = extract_obj(body)
+    data = {"tugas_id": _pick(body, "tugas_id", "id"), "karyawan_id": _pick(body, "karyawan_id", "id_pegawai"),
+            "nama_karyawan": obj.get("nama_karyawan") or obj.get("nama"), "status": obj.get("status")}
+    if not data["tugas_id"]:
+        return False, None, "Respons HRM untuk tugas tidak berisi tugas_id"
+    return True, data, None
+
+
+def fetch_hrm_task(db, tugas_id):
+    """GET /v1/tugas/{id}. Return (ok, dict|None, error)."""
+    cfg = current_app.config
+    path = cfg["HRM_TASK_PATH"].rstrip("/") + "/" + tugas_id
+    ok, code, body, err = call_external(db, "HRM", "GET", cfg["HRM_BASE_URL"], path)
+    if not ok:
+        return False, None, err
+    obj = extract_obj(body)
+    return True, {"tugas_id": obj.get("tugas_id") or tugas_id, "status": obj.get("status"),
+                  "karyawan_id": _pick(body, "karyawan_id", "id_pegawai"),
+                  "nama_karyawan": obj.get("nama_karyawan") or obj.get("nama")}, None
+
+
+def update_hrm_task_status(db, tugas_id, status, hasil=None, catatan=None):
+    """Majukan status tugas di HRM jika HRM_TASK_STATUS_PATH diisi. Return (ok, error); (None, None) jika nonaktif.
+    409 (tugas sudah di status itu / sudah selesai) dianggap ok."""
+    cfg = current_app.config
+    if not cfg["HRM_TASK_STATUS_PATH"]:
+        return None, None
+    path = cfg["HRM_TASK_STATUS_PATH"].replace("{id}", tugas_id)
+    payload = {"status": status}
+    if hasil:
+        payload["hasil"] = hasil
+    if catatan:
+        payload["catatan"] = str(catatan)[:500]
+    ok, code, body, err = call_external(db, "HRM", "PUT", cfg["HRM_BASE_URL"], path, payload)
+    return (True, None) if ok or code == 409 else (False, err)
 
 
 # ----------------------------------------------------------------- connection status
