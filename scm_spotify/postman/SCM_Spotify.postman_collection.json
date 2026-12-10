@@ -804,7 +804,7 @@
                 "employees"
               ]
             },
-            "description": "Proxy ke GET HRM_BASE_URL + HRM_EMPLOYEE_PATH?divisi=SCM. EMP-003 berstatus cuti."
+            "description": "Proxy ke GET HRM_BASE_URL + HRM_EMPLOYEE_PATH?divisi=LIS. EMP-010 berstatus cuti."
           },
           "event": [
             {
@@ -814,7 +814,7 @@
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
                   "pm.test('Format JSON SCM', () => pm.expect(pm.response.json()).to.have.property('status'));",
-                  "pm.test('EMP-003 cuti', () => pm.expect(pm.response.json().data.find(e => e.id_pegawai === 'EMP-003').cuti).to.be.true);"
+                  "pm.test('EMP-010 cuti', () => pm.expect(pm.response.json().data.find(e => e.id_pegawai === 'EMP-010').cuti).to.be.true);"
                 ]
               }
             }
@@ -890,7 +890,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": \"perpanjangan\",\n  \"license_id\": \"LIC-003\",\n  \"assigned_to\": \"EMP-003\",\n  \"due_date\": \"{{tenggat}}\"\n}",
+              "raw": "{\n  \"type\": \"perpanjangan\",\n  \"license_id\": \"LIC-003\",\n  \"assigned_to\": \"EMP-010\",\n  \"due_date\": \"{{tenggat}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -992,7 +992,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": \"pembelian baru\",\n  \"supplier_id\": \"LBL-001\",\n  \"song_id\": \"TRK-0004\",\n  \"assigned_to\": \"EMP-002\",\n  \"due_date\": \"{{tenggat}}\"\n}",
+              "raw": "{\n  \"type\": \"pembelian baru\",\n  \"supplier_id\": \"LBL-001\",\n  \"song_id\": \"TRK-0004\",\n  \"assigned_to\": \"EMP-011\",\n  \"due_date\": \"{{tenggat}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1803,7 +1803,7 @@
     },
     {
       "name": "3c. Cuti (HRM) & gaji (Keuangan)",
-      "description": "Dengan token API dipakai akun Manager (EMP-001). SCM tidak menyimpan data cuti/gaji.",
+      "description": "Dengan token API dipakai akun Manager (EMP-012). SCM tidak menyimpan data cuti/gaji.",
       "item": [
         {
           "name": "Ajukan cuti",
@@ -2519,7 +2519,7 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/mock/hrm/v1/pegawai?divisi=SCM",
+              "raw": "{{base_url}}/mock/hrm/v1/pegawai?divisi=LIS",
               "host": [
                 "{{base_url}}"
               ],
@@ -2668,7 +2668,7 @@
           ]
         },
         {
-          "name": "Mock Keuangan - gaji EMP-002",
+          "name": "Mock Keuangan - gaji EMP-011",
           "request": {
             "method": "GET",
             "header": [
@@ -2682,7 +2682,7 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/mock/keuangan/v1/gaji?id_pegawai=EMP-002",
+              "raw": "{{base_url}}/mock/keuangan/v1/gaji?id_pegawai=EMP-011",
               "host": [
                 "{{base_url}}"
               ],
@@ -2695,7 +2695,7 @@
               "query": [
                 {
                   "key": "id_pegawai",
-                  "value": "EMP-002"
+                  "value": "EMP-011"
                 }
               ]
             }
@@ -3016,7 +3016,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": \"perpanjangan\",\n  \"license_id\": \"LIC-003\",\n  \"assigned_to\": \"EMP-002\",\n  \"due_date\": \"{{tenggat}}\"\n}",
+              "raw": "{\n  \"type\": \"perpanjangan\",\n  \"license_id\": \"LIC-003\",\n  \"assigned_to\": \"EMP-011\",\n  \"due_date\": \"{{tenggat}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

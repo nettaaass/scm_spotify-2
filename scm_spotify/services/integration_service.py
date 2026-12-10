@@ -7,7 +7,13 @@ Jika kelompok lain memakai nama field berbeda, cukup ubah fungsi build_*_payload
 dan normalisasi _norm_*() di bawah. URL & path endpoint diatur lewat .env
 (KEUANGAN_BASE_URL, KEUANGAN_ROYALTY_PATH, KEUANGAN_LICENSE_PATH, KEUANGAN_PAYROLL_PATH,
  HRM_BASE_URL, HRM_EMPLOYEE_PATH, HRM_LEAVE_PATH, CRM_BASE_URL, CRM_DEMAND_PATH).
+
+AUTENTIKASI KELUAR:
+Jika {SISTEM}_CLIENT_SECRET diisi, SCM meminta token OAuth2 (client_credentials) ke
+{SISTEM}_BASE_URL + {SISTEM}_TOKEN_PATH, menyimpannya sampai kedaluwarsa, lalu mengirimnya
+sebagai Authorization: Bearer. Jika kosong, SCM memakai {SISTEM}_API_TOKEN statis seperti biasa.
 """
+import threading
 import time
 from datetime import datetime
 from urllib.parse import urlencode
@@ -35,43 +41,139 @@ def log_activity(db, category, message):
 
 
 # ----------------------------------------------------------------- http
-def _headers(token):
+SYSTEM_PREFIX = {"Keuangan": "KEUANGAN", "HRM": "HRM", "CRM": "CRM"}
+DEFAULT_TOKEN_TTL = 50 * 60          # dipakai jika server token tidak mengirim expires_in
+_TOKEN_CACHE = {}                    # (base_url, token_path, client_id, client_secret) -> (token, kedaluwarsa)
+_TOKEN_LOCK = threading.Lock()
+
+
+def _headers(token, oauth=False):
     h = {"Content-Type": "application/json", "Accept": "application/json",
          "ngrok-skip-browser-warning": "true", "User-Agent": "SCM-Spotify/1.0"}
     if token:
         h["Authorization"] = f"Bearer {token}"
-        h["X-API-Key"] = token
+        if not oauth:                # token statis lama juga dikirim sebagai X-API-Key
+            h["X-API-Key"] = token
     return h
 
 
-def call_external(db, system, method, base_url, path, token=None, payload=None):
+def _join(base_url, path):
+    return base_url.rstrip("/") + "/" + path.lstrip("/")
+
+
+def _body(resp):
+    try:
+        return resp.json()
+    except ValueError:
+        return resp.text[:500]
+
+
+def _auth_cfg(system):
+    cfg, p = current_app.config, SYSTEM_PREFIX[system]
+    return {"api_token": cfg.get(f"{p}_API_TOKEN") or "",
+            "client_id": cfg.get(f"{p}_CLIENT_ID") or "",
+            "client_secret": cfg.get(f"{p}_CLIENT_SECRET") or "",
+            "token_path": cfg.get(f"{p}_TOKEN_PATH") or "/oauth/token"}
+
+
+def _request_oauth_token(db, system, base_url, auth):
+    """POST {BASE_URL}{TOKEN_PATH} grant_type=client_credentials. JSON dulu, form-urlencoded jika 400/415.
+    Return (access_token|None, error|None). Setiap percobaan dicatat di Log API (tanpa secret)."""
+    url, path = _join(base_url, auth["token_path"]), auth["token_path"]
+    form = {"grant_type": "client_credentials", "client_id": auth["client_id"],
+            "client_secret": auth["client_secret"]}
+    headers = {"Accept": "application/json", "ngrok-skip-browser-warning": "true", "User-Agent": "SCM-Spotify/1.0"}
+    for fmt, kwargs in (("JSON", {"json": form}), ("form", {"data": form})):
+        t0 = time.time()
+        try:
+            resp = requests.post(url, headers=headers, timeout=current_app.config["HTTP_TIMEOUT"], **kwargs)
+        except requests.RequestException as e:
+            msg = f"Tidak dapat terhubung ke {system} untuk meminta token OAuth: {e.__class__.__name__}"
+            log_api(db, "KELUAR", "SCM", system, path, "POST", None, msg, int((time.time() - t0) * 1000))
+            return None, msg
+        ms, body = int((time.time() - t0) * 1000), _body(resp)
+        if fmt == "JSON" and resp.status_code in (400, 415):
+            log_api(db, "KELUAR", "SCM", system, path, "POST", resp.status_code,
+                    "Token OAuth (JSON) ditolak, diulang sebagai form-urlencoded", ms)
+            continue
+        if not 200 <= resp.status_code < 300:
+            msg = f"Permintaan token OAuth ditolak {system} (HTTP {resp.status_code}): {str(body)[:200]}"
+            log_api(db, "KELUAR", "SCM", system, path, "POST", resp.status_code, msg, ms)
+            return None, msg
+        token = _pick(body, "access_token")
+        if not token:
+            msg = f"Respons token OAuth dari {system} tidak berisi access_token"
+            log_api(db, "KELUAR", "SCM", system, path, "POST", resp.status_code, msg, ms)
+            return None, msg
+        try:
+            ttl = int(float(_pick(body, "expires_in")))
+        except (TypeError, ValueError):
+            ttl = DEFAULT_TOKEN_TTL
+        ttl = ttl if ttl > 0 else DEFAULT_TOKEN_TTL
+        key = (base_url.rstrip("/"), path, auth["client_id"], auth["client_secret"])
+        with _TOKEN_LOCK:
+            _TOKEN_CACHE[key] = (token, time.time() + ttl - min(30, ttl // 10))  # sedikit lebih awal dari batas
+        log_api(db, "KELUAR", "SCM", system, path, "POST", resp.status_code,
+                f"Token OAuth diterima ({fmt}, berlaku {ttl} detik)", ms)
+        return token, None
+    return None, f"Permintaan token OAuth ditolak {system}"  # tidak tercapai; jaga-jaga
+
+
+def _oauth_token(db, system, base_url, auth, fresh=False):
+    """Token OAuth dari cache, atau minta baru jika belum ada / kedaluwarsa / fresh=True."""
+    key = (base_url.rstrip("/"), auth["token_path"], auth["client_id"], auth["client_secret"])
+    with _TOKEN_LOCK:
+        if fresh:
+            _TOKEN_CACHE.pop(key, None)
+        cached = _TOKEN_CACHE.get(key)
+    if cached and cached[1] > time.time():
+        return cached[0], None
+    return _request_oauth_token(db, system, base_url, auth)
+
+
+def call_external(db, system, method, base_url, path, payload=None):
     """
-    Panggil API sistem lain + catat ke api_logs.
+    Panggil API sistem lain + catat ke api_logs. Autentikasi (OAuth atau token statis) dipilih dari .env.
     Return (ok: bool, status_code: int|None, body: dict|str|None, error: str|None)
     """
     if not base_url:
         msg = f"URL {system} belum dikonfigurasi di .env"
         log_api(db, "KELUAR", "SCM", system, path, method, None, msg)
         return False, None, None, msg
-    url = base_url.rstrip("/") + "/" + path.lstrip("/")
-    t0 = time.time()
-    try:
-        resp = requests.request(method, url, headers=_headers(token), json=payload,
-                                timeout=current_app.config["HTTP_TIMEOUT"])
-        ms = int((time.time() - t0) * 1000)
+    auth = _auth_cfg(system)
+    use_oauth = bool(auth["client_secret"])
+    url = _join(base_url, path)
+
+    def send(fresh_token=False):
+        if use_oauth:
+            token, token_err = _oauth_token(db, system, base_url, auth, fresh=fresh_token)
+            if not token:
+                log_api(db, "KELUAR", "SCM", system, path, method, None, f"Dibatalkan: {token_err}")
+                return None, 0, token_err
+        else:
+            token = auth["api_token"]
+        t0 = time.time()
         try:
-            body = resp.json()
-        except ValueError:
-            body = resp.text[:500]
-        ok = 200 <= resp.status_code < 300
-        note = "Berhasil" if ok else f"Ditolak: {str(body)[:200]}"
-        log_api(db, "KELUAR", "SCM", system, path, method, resp.status_code, note, ms)
-        return ok, resp.status_code, body, None if ok else f"HTTP {resp.status_code}: {str(body)[:200]}"
-    except requests.RequestException as e:
-        ms = int((time.time() - t0) * 1000)
-        msg = f"Tidak dapat terhubung ke {system}: {e.__class__.__name__}"
-        log_api(db, "KELUAR", "SCM", system, path, method, None, msg, ms)
-        return False, None, None, msg
+            resp = requests.request(method, url, headers=_headers(token, use_oauth), json=payload,
+                                    timeout=current_app.config["HTTP_TIMEOUT"])
+            return resp, int((time.time() - t0) * 1000), None
+        except requests.RequestException as e:
+            ms = int((time.time() - t0) * 1000)
+            msg = f"Tidak dapat terhubung ke {system}: {e.__class__.__name__}"
+            log_api(db, "KELUAR", "SCM", system, path, method, None, msg, ms)
+            return None, ms, msg
+
+    resp, ms, error = send()
+    if use_oauth and resp is not None and resp.status_code == 401:
+        log_api(db, "KELUAR", "SCM", system, path, method, 401, "Token OAuth ditolak, meminta token baru", ms)
+        resp, ms, error = send(fresh_token=True)
+    if resp is None:
+        return False, None, None, error
+    body = _body(resp)
+    ok = 200 <= resp.status_code < 300
+    note = "Berhasil" if ok else f"Ditolak: {str(body)[:200]}"
+    log_api(db, "KELUAR", "SCM", system, path, method, resp.status_code, note, ms)
+    return ok, resp.status_code, body, None if ok else f"HTTP {resp.status_code}: {str(body)[:200]}"
 
 
 def _pick(body, *keys):
@@ -187,15 +289,19 @@ def submit_billing(db, kind, rec_id):
     payload = k["payload"](db, r)
     cfg = current_app.config
     ok, code, body, err = call_external(db, "Keuangan", "POST", cfg["KEUANGAN_BASE_URL"],
-                                        cfg[k["path_key"]], cfg["KEUANGAN_API_TOKEN"], payload)
-    if ok:
-        ref = _pick(body, "id_tagihan", "id_transaksi", "id", "referensi", "invoice_id")
+                                        cfg[k["path_key"]], payload)
+    # 409 = tagihan dengan id ini sudah tercatat di Keuangan (mis. kiriman sebelumnya sampai tetapi jawabannya
+    # hilang karena timeout/ngrok putus). Anggap terkirim agar tidak macet di 'gagal kirim'.
+    already = code == 409
+    if ok or already:
+        ref = _pick(body, "id_tagihan", "utang_id", "id_transaksi", "id", "referensi", "invoice_id") or rec_id
         db.execute(f"""UPDATE {k['table']} SET payment_status='diajukan', finance_ref=?, submitted_at=datetime('now','localtime'),
                       submit_attempts=submit_attempts+1, last_error=NULL, updated_at=datetime('now','localtime')
                       WHERE id=?""", (ref, rec_id))
         db.commit()
-        log_activity(db, k["category"], f"{k['label']} {rec_id} diajukan ke Keuangan (ref: {ref or '-'})")
-        return True, f"{k['label']} {rec_id} berhasil diajukan ke Keuangan", k["get"](db, rec_id)
+        note = " (sudah tercatat sebelumnya di Keuangan)" if already else ""
+        log_activity(db, k["category"], f"{k['label']} {rec_id} diajukan ke Keuangan (ref: {ref}){note}")
+        return True, f"{k['label']} {rec_id} berhasil diajukan ke Keuangan{note}", k["get"](db, rec_id)
     db.execute(f"""UPDATE {k['table']} SET payment_status='gagal kirim', submit_attempts=submit_attempts+1,
                   last_error=?, updated_at=datetime('now','localtime') WHERE id=?""", (err, rec_id))
     db.commit()
@@ -259,7 +365,7 @@ def _num(v):
 
 def _norm_employee(e):
     return {
-        "id_pegawai": str(_first(e, "id_pegawai", "id_karyawan", "employee_id", "id", default="")),
+        "id_pegawai": str(_first(e, "id_pegawai", "id_karyawan", "karyawan_id", "employee_id", "id", default="")),
         "nama": _first(e, "nama", "nama_pegawai", "name", default="-"),
         "jabatan": _first(e, "jabatan", "posisi", "position", default="-"),
         "divisi": _first(e, "divisi", "department", "departemen", default="-"),
@@ -270,7 +376,7 @@ def _norm_employee(e):
 def _norm_leave(c):
     return {
         "id_cuti": _first(c, "id_cuti", "id", "leave_id"),
-        "id_pegawai": _first(c, "id_pegawai", "employee_id"),
+        "id_pegawai": _first(c, "id_pegawai", "karyawan_id", "id_karyawan", "employee_id"),
         "jenis_cuti": _first(c, "jenis_cuti", "jenis", "type", default="-"),
         "tanggal_mulai": _first(c, "tanggal_mulai", "mulai", "start_date"),
         "tanggal_selesai": _first(c, "tanggal_selesai", "selesai", "end_date"),
@@ -304,8 +410,7 @@ def fetch_employees(db):
     """GET HRM daftar pegawai divisi SCM. Return (ok, list|None, error)."""
     cfg = current_app.config
     ok, code, body, err = call_external(db, "HRM", "GET", cfg["HRM_BASE_URL"],
-                                        _with_query(cfg["HRM_EMPLOYEE_PATH"], divisi=cfg["HRM_DIVISION"]),
-                                        cfg["HRM_API_TOKEN"])
+                                        _with_query(cfg["HRM_EMPLOYEE_PATH"], divisi=cfg["HRM_DIVISION"]))
     if not ok:
         return False, None, err
     items = extract_list(body, "pegawai", "employees", "karyawan")
@@ -318,8 +423,7 @@ def submit_leave(db, employee_id, data):
     """POST pengajuan cuti ke HRM. Return (ok, dict|None, error)."""
     cfg = current_app.config
     payload = {"sumber": "SCM", "id_pegawai": employee_id, **data}
-    ok, code, body, err = call_external(db, "HRM", "POST", cfg["HRM_BASE_URL"], cfg["HRM_LEAVE_PATH"],
-                                        cfg["HRM_API_TOKEN"], payload)
+    ok, code, body, err = call_external(db, "HRM", "POST", cfg["HRM_BASE_URL"], cfg["HRM_LEAVE_PATH"], payload)
     if not ok:
         return False, None, err
     obj = extract_obj(body)
@@ -331,8 +435,7 @@ def submit_leave(db, employee_id, data):
 def fetch_leave(db, employee_id):
     cfg = current_app.config
     ok, code, body, err = call_external(db, "HRM", "GET", cfg["HRM_BASE_URL"],
-                                        _with_query(cfg["HRM_LEAVE_PATH"], id_pegawai=employee_id),
-                                        cfg["HRM_API_TOKEN"])
+                                        _with_query(cfg["HRM_LEAVE_PATH"], id_pegawai=employee_id))
     if not ok:
         return False, None, err
     items = extract_list(body, "cuti", "riwayat", "leaves")
@@ -344,8 +447,7 @@ def fetch_leave(db, employee_id):
 def fetch_payroll(db, employee_id):
     cfg = current_app.config
     ok, code, body, err = call_external(db, "Keuangan", "GET", cfg["KEUANGAN_BASE_URL"],
-                                        _with_query(cfg["KEUANGAN_PAYROLL_PATH"], id_pegawai=employee_id),
-                                        cfg["KEUANGAN_API_TOKEN"])
+                                        _with_query(cfg["KEUANGAN_PAYROLL_PATH"], id_pegawai=employee_id))
     if not ok:
         return False, None, err
     items = extract_list(body, "gaji", "payroll", "riwayat")
@@ -355,9 +457,12 @@ def fetch_payroll(db, employee_id):
 
 
 def fetch_license_demand(db):
+    """GET CRM permintaan lisensi (opsional). Return (ok, list|None, error).
+    CRM_DEMAND_PATH kosong -> fitur nonaktif: (True, [], None) tanpa memanggil CRM."""
     cfg = current_app.config
-    ok, code, body, err = call_external(db, "CRM", "GET", cfg["CRM_BASE_URL"], cfg["CRM_DEMAND_PATH"],
-                                        cfg["CRM_API_TOKEN"])
+    if not cfg["CRM_DEMAND_PATH"]:
+        return True, [], None
+    ok, code, body, err = call_external(db, "CRM", "GET", cfg["CRM_BASE_URL"], cfg["CRM_DEMAND_PATH"])
     if not ok:
         return False, None, err
     items = extract_list(body, "permintaan", "permintaan_lisensi", "demand")
@@ -373,11 +478,18 @@ def _ping(base_url, path):
     url = base_url.rstrip("/") + "/" + path.lstrip("/")
     t0 = time.time()
     try:
-        r = requests.get(url, headers=_headers(None), timeout=3)
-        return {"status": "terhubung" if r.status_code < 500 else "error", "online": r.status_code < 500,
-                "http": r.status_code, "ms": int((time.time() - t0) * 1000), "url": base_url}
+        # ngrok kadang lambat ~3 detik; batas terlalu pendek membuat indikator berkedip merah
+        r = requests.get(url, headers=_headers(None), timeout=min(current_app.config["HTTP_TIMEOUT"], 8))
     except requests.RequestException:
         return {"status": "tidak terhubung", "online": False, "url": base_url}
+    ms = int((time.time() - t0) * 1000)
+    ngrok_err = r.headers.get("Ngrok-Error-Code")  # mis. ERR_NGROK_3200 = tunnel kelompok lain offline
+    if ngrok_err:
+        return {"status": f"ngrok offline ({ngrok_err})", "online": False, "http": r.status_code, "ms": ms,
+                "url": base_url}
+    online = 200 <= r.status_code < 300  # 404/401 berarti path health salah, bukan terhubung
+    return {"status": "terhubung" if online else f"error (HTTP {r.status_code})", "online": online,
+            "http": r.status_code, "ms": ms, "url": base_url}
 
 
 def connection_status(db):

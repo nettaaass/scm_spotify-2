@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 import config as config_module
 from config import Config
 from database import db as database
-from routes import (dashboard, hr, integrations, license_purchases, licenses, mock, negotiations,
+from routes import (dashboard, hr, integrations, license_purchases, licenses, mock, negotiations, oauth,
                     royalties, songs, suppliers)
 from routes.common import caller_system
 
@@ -31,19 +31,19 @@ def create_app(overrides=None):
     database.init_app(app)
 
     for bp in (dashboard.bp, suppliers.bp, songs.bp, licenses.bp, negotiations.bp, royalties.bp,
-               license_purchases.bp, hr.bp, integrations.bp):
+               license_purchases.bp, hr.bp, integrations.bp, oauth.bp):
         app.register_blueprint(bp)
     if app.config["MOCK_MODE"]:
         app.register_blueprint(mock.bp)
 
-    # ---------------- logging otomatis semua request masuk ke /v1 -----------------
+    # ---------------- logging otomatis semua request masuk ke /v1 dan /oauth -----------------
     @app.before_request
     def _start_timer():
         g.t0 = time.time()
 
     @app.after_request
     def _log_inbound(resp):
-        if request.path.startswith("/v1/") and request.path != "/v1/health":
+        if request.path.startswith(("/v1/", "/oauth/")) and request.path != "/v1/health":
             try:
                 from services.integration_service import log_api
                 ms = int((time.time() - g.get("t0", time.time())) * 1000)
@@ -57,7 +57,7 @@ def create_app(overrides=None):
 
     # ---------------- error handler JSON untuk API -----------------
     def _is_api():
-        return request.path.startswith(("/v1/", "/api/", "/mock/"))
+        return request.path.startswith(("/v1/", "/api/", "/mock/", "/oauth/"))
 
     @app.errorhandler(HTTPException)
     def _http_error(e):
@@ -86,6 +86,10 @@ if __name__ == "__main__":
     print(" Login Manager          : %s / %s" % (cfg["ADMIN_USERNAME"], show("ADMIN_PASSWORD")))
     print(" Login Pegawai          : sinta, budi / %s" % show("PEGAWAI_PASSWORD"))
     print(" Mode mock              : %s" % ("AKTIF" if cfg["MOCK_MODE"] else "nonaktif"))
+    print(" Client OAuth (masuk)   : %s" % (", ".join(cfg["SCM_CLIENTS"]) or "belum diisi (SCM_CLIENTS)"))
+    for label, prefix in (("Keuangan", "KEUANGAN"), ("HRM", "HRM"), ("CRM", "CRM")):
+        mode = "OAuth" if cfg[f"{prefix}_CLIENT_SECRET"] else "token statis"
+        print(" Auth ke %-15s: %s" % (label, mode))
     if config_module.GENERATED:
         print(" PERINGATAN: nilai berikut belum diisi di .env, dibuat acak sementara:")
         for k, v in config_module.GENERATED.items():

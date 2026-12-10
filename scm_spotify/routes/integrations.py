@@ -1,16 +1,18 @@
 """
 routes/integrations.py — Endpoint REST /v1 untuk sistem lain (CRM, Keuangan).
-Semua endpoint (kecuali /v1/health) wajib token:
+Semua endpoint (kecuali /v1/health) wajib token, salah satu dari:
+    Authorization: Bearer <access_token dari POST /oauth/token>
     Authorization: Bearer <SCM_API_TOKEN>   atau   X-API-Key: <SCM_API_TOKEN>
 Disarankan sistem pemanggil mengirim header  X-Client-System: CRM | Keuangan | HRM
-agar tercatat rapi di Log API.
+agar tercatat rapi di Log API (tanpa header ini, nama client OAuth yang dipakai).
 """
 from datetime import datetime
 
 from flask import Blueprint, current_app, g, request
 
 from database.db import get_db, reset_demo
-from routes.common import current_user, err, get_json, ok, token_required, valid_token
+from routes.common import (client_label, current_user, err, external_or_manager, get_json, ok, partner_client,
+                           token_required, valid_token)
 from routes.songs import list_songs_data
 from services import license_service as ls
 from services.integration_service import log_activity, submit_license_purchase, submit_royalty
@@ -71,11 +73,13 @@ def ketersediaan(song_id):
 
 
 @bp.post("/pemutaran/rekap")
+@bp.post("/pemutaran", endpoint="rekap_alias")   # alias sesuai dokumen kelompok besar
 @token_required
 def rekap():
     db = get_db()
     try:
-        source = request.headers.get("X-Client-System", "CRM")[:30] or "CRM"
+        source = (request.headers.get("X-Client-System", "").strip()[:30]
+                  or client_label(partner_client()) or "CRM")
         period, accepted, rejected = process_recap(db, get_json(), source)
     except ValueError as e:
         g.log_msg = f"Rekap ditolak: {e}"
@@ -185,8 +189,8 @@ def royalti_status(rid):
 @token_required
 def royalti_ajukan(rid):
     """Memicu SCM mengirim tagihan royalti ke Keuangan (SCM -> Keuangan)."""
-    if not valid_token() and current_user()["role"] != "manager":
-        return err("Akses ditolak: aksi ini hanya untuk Manager", 403)
+    if not external_or_manager():
+        return err("Akses ditolak: aksi ini hanya untuk Manager atau sistem lain (token)", 403)
     success, msg, r = submit_royalty(get_db(), rid)
     g.log_msg = msg
     if r is None:
@@ -235,8 +239,8 @@ def pembelian_status(pid):
 @token_required
 def pembelian_ajukan(pid):
     """Memicu SCM mengirim tagihan pembelian lisensi ke Keuangan (SCM -> Keuangan)."""
-    if not valid_token() and current_user()["role"] != "manager":
-        return err("Akses ditolak: aksi ini hanya untuk Manager", 403)
+    if not external_or_manager():
+        return err("Akses ditolak: aksi ini hanya untuk Manager atau sistem lain (token)", 403)
     success, msg, p = submit_license_purchase(get_db(), pid)
     g.log_msg = msg
     if p is None:
@@ -249,7 +253,8 @@ def pembelian_ajukan(pid):
 @bp.post("/demo/reset")
 @token_required
 def demo_reset():
-    if not valid_token() and current_user()["role"] != "manager":
+    u = current_user()  # token OAuth sistem lain tidak boleh mereset data
+    if not valid_token() and not (u and u["role"] == "manager"):
         return err("Akses ditolak: reset data demo hanya untuk Manager", 403)
     db = get_db()
     reset_demo(db, current_app.config)

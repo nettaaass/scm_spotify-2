@@ -10,7 +10,7 @@ Endpoint mock:
   POST /mock/crm/kirim-rekap                 -> mock CRM mengirim rekap ke SCM (HTTP sungguhan ke /v1/pemutaran/rekap)
   GET  /mock/crm/v1/permintaan-lisensi       -> data permintaan lisensi dari pengguna (contoh)
   GET  /mock/hrm/health
-  GET  /mock/hrm/v1/pegawai?divisi=SCM       -> daftar pegawai SCM (EMP-003 berstatus cuti)
+  GET  /mock/hrm/v1/karyawan?divisi=LIS      -> pegawai divisi LIS (EMP-010 berstatus cuti; alias /v1/pegawai)
   POST /mock/hrm/v1/cuti                     -> menerima pengajuan cuti (status awal 'diajukan')
   GET  /mock/hrm/v1/cuti?id_pegawai=...      -> riwayat cuti
   POST /mock/hrm/cuti/<id>/putuskan?status=disetujui|ditolak  -> simulasi keputusan HRM
@@ -38,13 +38,17 @@ bp = Blueprint("mock", __name__, url_prefix="/mock")
 # Penyimpanan sementara di memori (hilang saat server restart) — cukup untuk simulasi
 _STORE = {"cuti": [], "keuangan": {}, "keuangan_lisensi": {}}
 
-# Pegawai divisi SCM di mock HRM. EMP-003 sedang cuti; EMP-004 belum punya akun SCM.
+# Pegawai divisi LIS (Lisensi Konten), sama dengan seed HRM kelompok besar. EMP-010 sedang cuti.
+# Format mengikuti HRM asli (field karyawan_id).
 _EMPLOYEES = [
-    {"id_pegawai": "EMP-001", "nama": "Andi Wijaya", "jabatan": "Manager", "divisi": "SCM", "status": "aktif"},
-    {"id_pegawai": "EMP-002", "nama": "Sinta Maharani", "jabatan": "Pegawai", "divisi": "SCM", "status": "aktif"},
-    {"id_pegawai": "EMP-003", "nama": "Budi Santoso", "jabatan": "Pegawai", "divisi": "SCM", "status": "cuti"},
-    {"id_pegawai": "EMP-004", "nama": "Dewi Lestari", "jabatan": "Pegawai", "divisi": "SCM", "status": "aktif"},
+    {"karyawan_id": "EMP-010", "nama": "Kartika Dewi", "jabatan": "Licensing Specialist", "divisi": "LIS", "status": "cuti"},
+    {"karyawan_id": "EMP-011", "nama": "Dimas Pratama", "jabatan": "Licensing Specialist", "divisi": "LIS", "status": "aktif"},
+    {"karyawan_id": "EMP-012", "nama": "Jihan Maharani", "jabatan": "Licensing Manager", "divisi": "LIS", "status": "aktif"},
 ]
+
+
+def _employee_ids():
+    return {e["karyawan_id"] for e in _EMPLOYEES}
 
 
 def _down(system):
@@ -68,6 +72,7 @@ def _scm(method, path, json_body, system):
 
 
 @bp.get("/<system>/health")
+@bp.get("/<system>/v1/health", endpoint="health_v1")
 def health(system):
     if system not in ("crm", "hrm", "keuangan"):
         return err("Sistem mock tidak dikenal", 404)
@@ -116,7 +121,8 @@ def crm_demand():
 
 
 # ----------------------------------------------------------------- HRM
-@bp.get("/hrm/v1/pegawai")
+@bp.get("/hrm/v1/karyawan")
+@bp.get("/hrm/v1/pegawai", endpoint="hrm_employees_legacy")
 def hrm_employees():
     if _FAIL["hrm"]:
         return _down("hrm")
@@ -133,7 +139,7 @@ def hrm_leave_create():
     required = ("id_pegawai", "jenis_cuti", "tanggal_mulai", "tanggal_selesai")
     if not isinstance(data, dict) or any(not data.get(k) for k in required):
         return err("Payload cuti tidak valid: " + ", ".join(required) + " wajib", 422)
-    if not any(e["id_pegawai"] == data["id_pegawai"] for e in _EMPLOYEES):
+    if data["id_pegawai"] not in _employee_ids():
         return err(f"Pegawai {data['id_pegawai']} tidak terdaftar di HRM", 404)
     leave_id = f"CUTI-{len(_STORE['cuti']) + 1:04d}"
     rec = {"id_cuti": leave_id, "id_pegawai": data["id_pegawai"], "jenis_cuti": data["jenis_cuti"],
@@ -242,9 +248,9 @@ def fin_payroll():
     emp = (request.args.get("id_pegawai") or "").strip()
     if not emp:
         return err("Parameter id_pegawai wajib", 422)
-    if not any(e["id_pegawai"] == emp for e in _EMPLOYEES):
+    if emp not in _employee_ids():
         return err(f"Pegawai {emp} tidak ditemukan", 404)
-    manager = emp == "EMP-001"
+    manager = emp == "EMP-012"
     base, allow, cut = (15000000, 3500000, 850000) if manager else (8000000, 1500000, 420000)
     first = date.today().replace(day=1)
     data = []

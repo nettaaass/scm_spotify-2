@@ -6,9 +6,10 @@ Tanggal kontrak dibuat RELATIF terhadap hari ini supaya status demo selalu sesua
              muncul sebagai notifikasi lalu Manager membuat negosiasinya saat demo
   LIC-005 -> kedaluwarsa (berakhir 10 hari lalu), punya contoh negosiasi 'gagal'
 Akun login:
-  USR-001 Manager  (ADMIN_USERNAME / ADMIN_PASSWORD, HRM EMP-001)
-  USR-002 Pegawai  sinta (PEGAWAI_PASSWORD, HRM EMP-002, aktif)
-  USR-003 Pegawai  budi  (PEGAWAI_PASSWORD, HRM EMP-003, berstatus cuti di mock HRM)
+  USR-001 Manager  (ADMIN_USERNAME / ADMIN_PASSWORD, HRM EMP-012 Jihan Maharani, Licensing Manager)
+  USR-002 Pegawai  sinta (PEGAWAI_PASSWORD, HRM EMP-011 Dimas Pratama, aktif)
+  USR-003 Pegawai  budi  (PEGAWAI_PASSWORD, HRM EMP-010 Kartika Dewi, berstatus cuti di HRM)
+  ID HRM bisa diganti lewat .env DEMO_HRM_IDS.
 Semua nama pemasok/lagu/artis/pegawai adalah fiktif untuk keperluan simulasi.
 
 Jalankan manual (opsional):  python -m database.seed   (menghapus & mengisi ulang data)
@@ -76,10 +77,12 @@ def _users(config):
     admin_user = cfg.get("ADMIN_USERNAME") or "admin"
     admin_pw = cfg.get("ADMIN_PASSWORD") or "admin"
     staff_pw = cfg.get("PEGAWAI_PASSWORD") or "pegawai"
+    given, default = list(cfg.get("DEMO_HRM_IDS") or ()), ("EMP-012", "EMP-011", "EMP-010")
+    emp = [given[i] if i < len(given) and given[i] else default[i] for i in range(3)]
     return [
-        ("USR-001", admin_user, admin_pw, "Andi Wijaya", "manager", "EMP-001"),
-        ("USR-002", "sinta", staff_pw, "Sinta Maharani", "pegawai", "EMP-002"),
-        ("USR-003", "budi", staff_pw, "Budi Santoso", "pegawai", "EMP-003"),
+        ("USR-001", admin_user, admin_pw, "Jihan Maharani", "manager", emp[0]),
+        ("USR-002", "sinta", staff_pw, "Dimas Pratama", "pegawai", emp[1]),
+        ("USR-003", "budi", staff_pw, "Kartika Dewi", "pegawai", emp[2]),
     ]
 
 
@@ -91,9 +94,16 @@ def seed_users(conn, config=None):
 
 
 def sync_demo_accounts(conn, config):
-    """Pastikan akun bawaan ada dan username/password-nya sama dengan .env (dipanggil saat start)."""
+    """Pastikan akun bawaan ada dan username/password/nama/ID HRM-nya sesuai .env & seed (dipanggil saat start)."""
     seed_users(conn, config)
-    for (uid, un, pw, _name, _role, _emp) in _users(config):
+    users = _users(config)
+    # Kosongkan dulu agar pertukaran ID antar-akun tidak bentrok dengan UNIQUE(hrm_employee_id)
+    conn.executemany("UPDATE users SET hrm_employee_id=NULL WHERE id=?", [(u[0],) for u in users])
+    for (uid, un, pw, name, _role, emp) in users:
+        conn.execute("UPDATE users SET full_name=? WHERE id=?", (name, uid))
+        conn.execute("UPDATE users SET hrm_employee_id=? WHERE id=? "
+                     "AND NOT EXISTS (SELECT 1 FROM users WHERE hrm_employee_id=? AND id<>?)",
+                     (emp, uid, emp, uid))
         conn.execute("UPDATE users SET username=?, password_hash=?, updated_at=datetime('now','localtime') "
                      "WHERE id=? AND NOT EXISTS (SELECT 1 FROM users WHERE username=? AND id<>?)",
                      (un, generate_password_hash(pw), uid, un, uid))

@@ -178,7 +178,7 @@ erDiagram
         TEXT password_hash
         TEXT full_name
         TEXT role "manager / pegawai"
-        TEXT hrm_employee_id UK "EMP-001"
+        TEXT hrm_employee_id UK "EMP-012"
         INT active
     }
     negotiations {
@@ -246,10 +246,9 @@ Tanggal kontrak dibuat **relatif terhadap tanggal hari ini** agar status demo se
 
 | Akun | Username | Peran | ID HRM | Status di mock HRM |
 |---|---|---|---|---|
-| USR-001 Andi Wijaya | `ADMIN_USERNAME` (default `admin`) | manager | EMP-001 | aktif |
-| USR-002 Sinta Maharani | `sinta` | pegawai | EMP-002 | aktif |
-| USR-003 Budi Santoso | `budi` | pegawai | EMP-003 | **cuti** |
-| (tanpa akun) Dewi Lestari | – | – | EMP-004 | aktif |
+| USR-001 Jihan Maharani | `ADMIN_USERNAME` (default `admin`) | manager | EMP-012 | aktif |
+| USR-002 Dimas Pratama | `sinta` | pegawai | EMP-011 | aktif |
+| USR-003 Kartika Dewi | `budi` | pegawai | EMP-010 | **cuti** |
 
 Negosiasi contoh: **NEG-0001** perpanjangan LIC-005 berstatus `gagal` (pegawai Sinta). LIC-003 **sengaja tanpa
 negosiasi** agar muncul sebagai notifikasi "hampir habis" saat demo. Belum ada pembelian lisensi (BLI-0001 terbentuk

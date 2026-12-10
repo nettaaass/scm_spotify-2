@@ -107,7 +107,7 @@ pip install -r requirements.txt
 
 # 3) Konfigurasi
 cp .env.example .env
-#    buka .env lalu ganti SECRET_KEY, SCM_API_TOKEN, ADMIN_PASSWORD, PEGAWAI_PASSWORD
+#    buka .env lalu ganti SECRET_KEY, SCM_API_TOKEN, SCM_CLIENTS, ADMIN_PASSWORD, PEGAWAI_PASSWORD
 #    buat token acak:  python3 -c "import secrets;print(secrets.token_urlsafe(24))"
 
 # 4) Jalankan
@@ -132,13 +132,14 @@ atau browser menampilkan `403 Forbidden`. Pilih salah satu solusi:
 
 ### 3.4 Akun, peran & token
 Akun disimpan di tabel `users` (password di-hash dengan `werkzeug.security`). Akun bawaan dibuat saat seed dan
-username/password-nya **disinkronkan dengan `.env` setiap aplikasi start**:
+username/password dan ID pegawai HRM-nya **disinkronkan dengan `.env` setiap aplikasi start** (juga saat Reset data demo).
+ID HRM diatur lewat `DEMO_HRM_IDS` (urutan admin, sinta, budi); default `EMP-012,EMP-011,EMP-010` = pegawai divisi LIS di HRM kelompok besar (mock HRM memakai data yang sama):
 
 | ID | Username | Password (`.env`) | Peran | ID pegawai HRM | Keterangan demo |
 |---|---|---|---|---|---|
-| USR-001 | `ADMIN_USERNAME` (default `admin`) | `ADMIN_PASSWORD` | Manager | EMP-001 | Andi Wijaya |
-| USR-002 | `sinta` | `PEGAWAI_PASSWORD` | Pegawai | EMP-002 | Sinta Maharani, aktif |
-| USR-003 | `budi` | `PEGAWAI_PASSWORD` | Pegawai | EMP-003 | Budi Santoso, **cuti** di mock HRM |
+| USR-001 | `ADMIN_USERNAME` (default `admin`) | `ADMIN_PASSWORD` | Manager | EMP-012 | Jihan Maharani |
+| USR-002 | `sinta` | `PEGAWAI_PASSWORD` | Pegawai | EMP-011 | Dimas Pratama, aktif |
+| USR-003 | `budi` | `PEGAWAI_PASSWORD` | Pegawai | EMP-010 | Kartika Dewi, **cuti** di mock HRM |
 
 | Aksi | Manager | Pegawai |
 |---|---|---|
@@ -153,8 +154,20 @@ username/password-nya **disinkronkan dengan `.env` setiap aplikasi start**:
 | Kegunaan | Variabel `.env` | Dipakai oleh |
 |---|---|---|
 | Akun demo | `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `PEGAWAI_PASSWORD` | Anggota kelompok SCM (browser) |
-| Token API SCM | `SCM_API_TOKEN` | Kelompok CRM & Keuangan (dikirim di header); di `/api/*` diperlakukan sebagai **Manager** |
-| Token ke sistem lain | `KEUANGAN_API_TOKEN`, `HRM_API_TOKEN`, `CRM_API_TOKEN` | SCM saat memanggil API kelompok lain |
+| Client SCM per kelompok | `SCM_CLIENTS` (`crm:secret,hrm:secret,keuangan:secret`), `OAUTH_TOKEN_TTL` | Kelompok lain memanggil `/v1/*` dengan `Authorization: Bearer <access_token>` dari `POST /oauth/token`, **atau** langsung `Authorization: Bearer <client_secret>` / `X-API-Key: <client_secret>` (token statis) |
+| Token API SCM (lama) | `SCM_API_TOKEN` | Tetap diterima di `/v1/*`; di `/api/*` diperlakukan sebagai **Manager** — jangan dibagikan jika kelompok lain sudah memakai OAuth |
+| OAuth ke sistem lain | `KEUANGAN_/HRM_/CRM_` + `CLIENT_ID`, `CLIENT_SECRET`, `TOKEN_PATH` | SCM meminta token ke `{BASE_URL}{TOKEN_PATH}` (default `/oauth/token`) sebelum memanggil API kelompok lain |
+| Token statis ke sistem lain | `KEUANGAN_API_TOKEN`, `HRM_API_TOKEN`, `CRM_API_TOKEN` | Dipakai hanya jika `*_CLIENT_SECRET` kosong |
+
+**Alur OAuth (client credentials).**
+- *Masuk ke SCM:* sistem lain mengirim `POST /oauth/token` berisi `grant_type=client_credentials`, `client_id`,
+  `client_secret` (JSON atau form). SCM membalas `{access_token, token_type:"Bearer", expires_in:3600}`.
+  Token berlaku di semua `/v1/*` (bukan `/api/*`), dan otomatis batal jika secret client diganti di `SCM_CLIENTS`.
+  Kelompok yang kodenya hanya mengenal token tetap (CRM & Keuangan) boleh mengirim `client_secret` langsung sebagai
+  Bearer / `X-API-Key`; hak aksesnya sama (hanya `/v1/*`).
+- *Keluar dari SCM:* jika `*_CLIENT_SECRET` diisi, SCM meminta token (JSON; diulang sebagai form jika ditolak
+  `400`/`415`), menyimpannya sampai `expires_in` habis (50 menit jika tidak ada), dan saat mendapat `401` meminta
+  token baru satu kali lalu mengulang request. Semua permintaan token tercatat di **Log API** (tanpa secret).
 
 Jika variabel belum diisi, aplikasi membuat nilai acak sementara dan menampilkannya di terminal saat start.
 Token **tidak pernah** ditulis di source code. Jangan commit file `.env` (sudah ada di `.gitignore`).
@@ -184,9 +197,13 @@ ngrok http 5000               # sesuaikan jika FLASK_PORT diganti
 Ngrok menampilkan URL publik, contoh `https://a1b2-36-71-10-20.ngrok-free.app`. Uji:
 ```bash
 curl https://a1b2-36-71-10-20.ngrok-free.app/v1/health
-curl -H "Authorization: Bearer <SCM_API_TOKEN>" "https://a1b2-36-71-10-20.ngrok-free.app/v1/konten?negara=ID"
+# minta token OAuth sebagai client "crm", lalu panggil API
+curl -X POST https://a1b2-36-71-10-20.ngrok-free.app/oauth/token -H "Content-Type: application/json"      -d '{"grant_type":"client_credentials","client_id":"crm","client_secret":"<secret crm>"}'
+curl -H "Authorization: Bearer <access_token>" "https://a1b2-36-71-10-20.ngrok-free.app/v1/konten?negara=ID"
 ```
-Bagikan ke kelompok lain: **URL Ngrok** + **SCM_API_TOKEN** + `docs/API.md`.
+Bagikan ke tiap kelompok: **URL Ngrok** + **pasangan `client_id`/`client_secret` miliknya** (dari `SCM_CLIENTS`;
+secret ini bisa dipakai lewat OAuth atau langsung sebagai token statis)
++ `docs/API.md`. Masukkan juga secret yang mereka berikan untuk SCM ke `*_CLIENT_SECRET` di `.env`.
 
 ### 4.3 Jika URL Ngrok berubah
 URL ngrok gratis berubah setiap kali ngrok di-restart.
@@ -225,8 +242,8 @@ Jika `MOCK_MODE=true` tetapi `KEUANGAN_BASE_URL` diisi, SCM memakai URL yang dii
 ## 6. Alur demo (±10 menit, `MOCK_MODE=true`, setelah **Reset data demo**)
 1. **Login Manager** → lonceng menampilkan **LIC-003 hampir habis** dan **LIC-005 kedaluwarsa**. Tunjukkan kartu
    *Negosiasi aktif* dan *Pembelian lisensi menunggu* di Dashboard.
-2. Di notifikasi LIC-003 klik **Buat negosiasi** → dropdown pegawai menampilkan *EMP-003 Budi · cuti* (tidak bisa
-   dipilih). Pilih **EMP-002 Sinta**, tenggat 7 hari → **Tugaskan**. (Opsional: Postman memaksa EMP-003 → `409`.)
+2. Di notifikasi LIC-003 klik **Buat negosiasi** → dropdown pegawai menampilkan *EMP-010 Kartika · cuti* (tidak bisa
+   dipilih). Pilih **EMP-011 Dimas**, tenggat 7 hari → **Tugaskan**. (Opsional: Postman memaksa EMP-010 → `409`.)
 3. **Keluar** → login **sinta** → lonceng *Tugas negosiasi* → menu **Tugas negosiasi** → **Mulai** → **Kirim hasil**:
    sepakat, wilayah ID,MY, tarif 58, biaya lisensi **15.000.000**.
 4. **Keluar** → login Manager → **Negosiasi** → **Setujui** → kontrak baru (mis. LIC-008) mulai sehari setelah LIC-003
@@ -236,7 +253,7 @@ Jika `MOCK_MODE=true` tetapi `KEUANGAN_BASE_URL` diisi, SCM memakai URL yang dii
 6. Login **sinta** → **Cuti** → ajukan cuti → riwayat berstatus *Diajukan*; **Gaji saya** menampilkan 3 periode.
    Di Postman, coba tambah pemasok / ajukan royalti dengan sesi Pegawai → `403`.
 7. Alur lama tetap: **Katalog** (ID vs MY untuk TRK-0017), **Royalti** → terima rekap CRM → ajukan → simulasi bayar.
-8. **Log API** → tunjukkan panggilan baru: `GET /v1/pegawai`, `POST /v1/cuti`, `GET /v1/gaji`,
+8. **Log API** → tunjukkan panggilan baru: `GET /v1/karyawan`, `POST /v1/cuti`, `GET /v1/gaji`,
    `POST /v1/pembelian-lisensi`, `PUT /v1/pembelian-lisensi/.../status`, `GET /v1/permintaan-lisensi`.
 
 ---
@@ -246,7 +263,9 @@ Jika `MOCK_MODE=true` tetapi `KEUANGAN_BASE_URL` diisi, SCM memakai URL yang dii
 |---|---|
 | `ModuleNotFoundError: flask` | Aktifkan venv: `source .venv/bin/activate`, lalu `pip install -r requirements.txt` |
 | `Address already in use` / 403 di port 5000 | Lihat bagian 3.3 (AirPlay Receiver) |
-| API mengembalikan 401 | Kirim header `Authorization: Bearer <SCM_API_TOKEN>` atau `X-API-Key: <SCM_API_TOKEN>` |
+| API SCM mengembalikan 401 | Kirim `Authorization: Bearer <client_secret>` / `X-API-Key: <client_secret>`, atau minta token di `POST /oauth/token` (berlaku 1 jam) lalu kirim `Authorization: Bearer <access_token>` |
+| `POST /oauth/token` membalas `invalid_client` | `client_id`/`client_secret` tidak cocok dengan `SCM_CLIENTS` di `.env` SCM (ingat restart setelah mengubah `.env`) |
+| Log API: "Permintaan token OAuth ditolak …" | `*_CLIENT_ID`/`*_CLIENT_SECRET`/`*_TOKEN_PATH` untuk sistem tersebut salah; cocokkan dengan yang diberikan kelompoknya |
 | API mengembalikan 403 | Akun Pegawai mencoba aksi khusus Manager (lihat tabel hak akses 3.4) |
 | Tidak bisa login setelah ganti `.env` | Restart aplikasi; password akun bawaan disinkronkan dari `.env` saat start |
 | Buat negosiasi gagal `502` | HRM tidak dapat dihubungi sehingga status cuti tidak bisa dicek; periksa `HRM_BASE_URL` / mode gagal mock |
