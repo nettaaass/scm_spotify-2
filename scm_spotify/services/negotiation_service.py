@@ -163,6 +163,38 @@ def _push_hrm_status(db, nid, status, hasil=None, catatan=None):
     db.commit()
 
 
+def _hrm_status_for(neg):
+    """Status tugas HRM yang sesuai dengan status negosiasi SCM saat ini: (status, hasil, catatan) atau None."""
+    s = neg["status"]
+    if s in ("berlangsung", "menunggu persetujuan"):
+        return "dikerjakan", None, None
+    if s == "berhasil":
+        return "selesai", "berhasil", f"Kontrak baru {neg['result_license_id']}"
+    if s == "gagal":
+        return "selesai", "gagal", neg["result_notes"]
+    if s == "dibatalkan":
+        return "selesai", "dibatalkan", neg["result_notes"]
+    return None  # ditugaskan: cukup tercatat (status 'baru' di HRM)
+
+
+def resync_hrm_task(db, nid):
+    """Kirim ulang tugas & statusnya ke HRM (dipakai Manager jika sinkron sebelumnya gagal)."""
+    neg = _require(get_negotiation(db, nid), nid)
+    if not hrm_task_enabled():
+        raise NegotiationError("Integrasi tugas HRM tidak diaktifkan (HRM_TASK_PATH kosong)", 409)
+    target = _hrm_status_for(neg)
+    if target:
+        _push_hrm_status(db, nid, *target)
+    else:
+        ensure_hrm_task(db, nid)
+    neg = get_negotiation(db, nid)
+    if not neg["hrm_task_id"] or neg["hrm_task_error"]:
+        raise NegotiationError(f"Sinkron ke HRM masih gagal: {neg['hrm_task_error'] or 'tugas belum tercatat'}", 502)
+    log_activity(db, "negosiasi", f"Tugas {nid} disinkronkan ulang ke HRM ({neg['hrm_task_id']}"
+                 + (f", status {target[0]}" if target else "") + ")")
+    return neg
+
+
 def can_view(user, neg):
     return user["role"] == "manager" or neg["assigned_to"] == user["id"]
 

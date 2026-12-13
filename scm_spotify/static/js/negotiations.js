@@ -96,11 +96,32 @@ async function detail(id) {
     </table></div>`});
   if (n.tugas_hrm && n.tugas_hrm.aktif) {
     try {
-      const t = (await api("GET", `/api/negotiations/${n.id}/hrm-task`)).data;
-      const cell = $("#hrmTask");
-      if (cell) cell.innerHTML = hrmTaskText(t);
-    } catch (e) { const cell = $("#hrmTask"); if (cell) cell.innerHTML = hrmTaskText(n.tugas_hrm); }
+      showHrmTask(n.id, (await api("GET", `/api/negotiations/${n.id}/hrm-task`)).data);
+    } catch (e) { showHrmTask(n.id, n.tugas_hrm); }
   }
+}
+
+// Isi sel "Tugas di HRM"; Manager mendapat tombol kirim ulang jika sinkron gagal / belum tercatat
+function showHrmTask(nid, t) {
+  const cell = $("#hrmTask");
+  if (!cell) return;
+  const needSync = MGR && (!t.tugas_id || t.error);
+  cell.innerHTML = hrmTaskText(t) + (needSync
+    ? `<br><button type="button" class="btn sm" id="hrmSyncBtn">Kirim ulang ke HRM</button>` : "");
+  const b = $("#hrmSyncBtn");
+  if (b) b.onclick = async () => {
+    b.classList.add("loading");
+    try {
+      const r = await api("POST", `/api/negotiations/${nid}/hrm-sync`);
+      toast(r.pesan || "Tersinkron dengan HRM");
+      let live = r.data;
+      try { live = (await api("GET", `/api/negotiations/${nid}/hrm-task`)).data; } catch (_) {}
+      showHrmTask(nid, live);
+    } catch (e) {
+      toast(e.message, "error");
+      b.classList.remove("loading");
+    }
+  };
 }
 
 function hrmTaskText(t) {

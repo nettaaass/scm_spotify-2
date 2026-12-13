@@ -450,6 +450,7 @@ Siklus: `ditugaskan → berlangsung → menunggu persetujuan → berhasil`; caba
 | POST | `/api/negotiations/{id}/result` | pegawai pemilik | Kirim hasil `sepakat` / `gagal` |
 | POST | `/api/negotiations/{id}/approve` | manager | Buat kontrak baru (+ tagihan jika ada biaya) |
 | GET | `/api/negotiations/{id}/hrm-task` | sesuai akses | Status tugas di HRM (live). Manager: catat ulang ke HRM jika belum tercatat |
+| POST | `/api/negotiations/{id}/hrm-sync` | manager | Kirim ulang tugas & status terbaru ke HRM (jika sinkron sebelumnya gagal) |
 | POST | `/api/negotiations/{id}/reject` | manager | Body `{"alasan": "..."}` → kembali `berlangsung` |
 | POST | `/api/negotiations/{id}/cancel` | manager | Body opsional `{"alasan": "..."}` → `dibatalkan` |
 
@@ -514,6 +515,9 @@ POST {HRM_BASE_URL}/v1/tugas
   Mulai → `dikerjakan`; disetujui → `selesai` (`hasil: berhasil`, `catatan: "Kontrak baru LIC-…"`); hasil gagal →
   `selesai` (`hasil: gagal`); dibatalkan → `selesai` (`hasil: dibatalkan`). Jawaban `409` (status sama/mundur)
   dianggap berhasil. Langkah ini tidak menggagalkan alur negosiasi; error disimpan di `hrm_task_error`.
+- Jika sinkron gagal (mis. HRM offline), Manager menekan **Kirim ulang ke HRM** di detail negosiasi
+  (`POST /api/negotiations/{id}/hrm-sync`): SCM mencatat tugas bila belum ada, lalu mengirim status yang sesuai
+  dengan status negosiasi saat ini. Berhasil → `200` dan error dibersihkan; HRM masih gagal → `502`.
 - Tombol status untuk tugas dari SCM sudah dihilangkan di HRM, jadi status hanya berubah lewat SCM.
 - Jika `HRM_TASK_PATH` dikosongkan, Manager SCM memilih pegawai sendiri (cek cuti lewat `GET /v1/karyawan`).
 ```json

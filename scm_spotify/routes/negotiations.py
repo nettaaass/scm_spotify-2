@@ -75,6 +75,18 @@ def hrm_task(nid):
     return ok(info)
 
 
+@bp.post("/negotiations/<nid>/hrm-sync")
+@require_role("manager")
+def hrm_sync(nid):
+    """Kirim ulang tugas & status terbaru ke HRM (jika sinkron sebelumnya gagal, mis. HRM offline)."""
+    db = get_db()
+    try:
+        neg = ns.resync_hrm_task(db, nid)
+    except ns.NegotiationError as e:
+        return _fail(e)
+    return ok(ns.hrm_task_info(neg), f"Tugas {nid} tersinkron dengan HRM ({neg['hrm_task_id']})")
+
+
 @bp.post("/negotiations/<nid>/start")
 @require_role("pegawai")
 def start(nid):
