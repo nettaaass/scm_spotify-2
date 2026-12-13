@@ -1,5 +1,5 @@
 """
-routes/suppliers.py — CRUD pemasok (dipakai dashboard, juga bisa diuji via Postman dengan token).
+routes/suppliers.py — CRUD label (dipakai dashboard, juga bisa diuji via Postman dengan token).
 Prefix: /api/suppliers
 """
 import sqlite3
@@ -33,14 +33,14 @@ def validate(db, data, existing=None):
     if clean["contact_email"] and not EMAIL_RE.match(clean["contact_email"]):
         raise ValueError("Format email tidak valid")
     if clean["status"] not in ("aktif", "nonaktif"):
-        raise ValueError("Status pemasok harus 'aktif' atau 'nonaktif'")
+        raise ValueError("Status label harus 'aktif' atau 'nonaktif'")
     q, p = "SELECT id FROM suppliers WHERE lower(name)=lower(?)", [clean["name"]]
     if existing:
         q += " AND id<>?"
         p.append(existing["id"])
     dup = db.execute(q, p).fetchone()
     if dup:
-        raise LookupError(f"Nama pemasok '{clean['name']}' sudah terdaftar ({dup['id']})")
+        raise LookupError(f"Nama label '{clean['name']}' sudah terdaftar ({dup['id']})")
     return clean
 
 
@@ -68,7 +68,7 @@ def list_suppliers():
 @login_or_token_required
 def get_supplier(sid):
     s = one(get_db().execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone())
-    return ok(s) if s else err(f"Pemasok {sid} tidak ditemukan", 404)
+    return ok(s) if s else err(f"Label {sid} tidak ditemukan", 404)
 
 
 @bp.post("")
@@ -85,9 +85,9 @@ def create_supplier():
     db.execute(f"INSERT INTO suppliers (id,{','.join(data)}) VALUES (?{',?' * len(data)})",
                [sid, *data.values()])
     db.commit()
-    log_activity(db, "pemasok", f"Pemasok {sid} - {data['name']} ditambahkan")
+    log_activity(db, "pemasok", f"Label {sid} - {data['name']} ditambahkan")
     return ok(one(db.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone()),
-              "Pemasok berhasil ditambahkan", 201)
+              "Label berhasil ditambahkan", 201)
 
 
 @bp.put("/<sid>")
@@ -96,7 +96,7 @@ def update_supplier(sid):
     db = get_db()
     existing = one(db.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone())
     if not existing:
-        return err(f"Pemasok {sid} tidak ditemukan", 404)
+        return err(f"Label {sid} tidak ditemukan", 404)
     try:
         data = validate(db, get_json(), existing)
     except LookupError as e:
@@ -106,8 +106,8 @@ def update_supplier(sid):
     db.execute(f"UPDATE suppliers SET {', '.join(k + '=?' for k in data)}, "
                f"updated_at=datetime('now','localtime') WHERE id=?", [*data.values(), sid])
     db.commit()
-    log_activity(db, "pemasok", f"Pemasok {sid} diperbarui")
-    return ok(one(db.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone()), "Pemasok berhasil diperbarui")
+    log_activity(db, "pemasok", f"Label {sid} diperbarui")
+    return ok(one(db.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone()), "Label berhasil diperbarui")
 
 
 @bp.delete("/<sid>")
@@ -115,13 +115,13 @@ def update_supplier(sid):
 def delete_supplier(sid):
     db = get_db()
     if not db.execute("SELECT 1 FROM suppliers WHERE id=?", (sid,)).fetchone():
-        return err(f"Pemasok {sid} tidak ditemukan", 404)
+        return err(f"Label {sid} tidak ditemukan", 404)
     try:
         db.execute("DELETE FROM suppliers WHERE id=?", (sid,))
         db.commit()
     except sqlite3.IntegrityError:
         db.rollback()
-        return err("Pemasok tidak dapat dihapus karena masih memiliki lagu, kontrak, atau royalti. "
+        return err("Label tidak dapat dihapus karena masih memiliki lagu, kontrak, atau royalti. "
                    "Ubah status menjadi 'nonaktif' sebagai gantinya.", 409)
-    log_activity(db, "pemasok", f"Pemasok {sid} dihapus")
-    return ok(message=f"Pemasok {sid} berhasil dihapus")
+    log_activity(db, "pemasok", f"Label {sid} dihapus")
+    return ok(message=f"Label {sid} berhasil dihapus")

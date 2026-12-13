@@ -264,13 +264,13 @@ def create(db, user, body):
         if not supplier_id:
             raise NegotiationError("supplier_id wajib diisi untuk pembelian baru", 422)
         if not db.execute("SELECT 1 FROM suppliers WHERE id=?", (supplier_id,)).fetchone():
-            raise NegotiationError(f"Pemasok {supplier_id} tidak ditemukan", 422)
+            raise NegotiationError(f"Label {supplier_id} tidak ditemukan", 422)
         if song_id:
             s = db.execute("SELECT supplier_id FROM songs WHERE id=?", (song_id,)).fetchone()
             if not s:
                 raise NegotiationError(f"Lagu {song_id} tidak ditemukan", 422)
             if s["supplier_id"] != supplier_id:
-                raise NegotiationError("Lagu yang dipilih bukan milik pemasok tersebut", 422)
+                raise NegotiationError("Lagu yang dipilih bukan milik label tersebut", 422)
 
     try:
         due = ls.parse_date(body.get("due_date"), "Tenggat (due_date)")

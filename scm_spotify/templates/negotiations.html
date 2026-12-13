@@ -1,29 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="cards c4">
-  <div class="card"><div class="label">{{ 'Negosiasi aktif' if role == 'manager' else 'Tugas aktif' }}</div><div class="metric" id="nAct">–</div><div class="hint">Ditugaskan + berlangsung</div></div>
-  <div class="card"><div class="label">Menunggu persetujuan</div><div class="metric warn" id="nWait">–</div><div class="hint">{{ 'Perlu keputusan Anda' if role == 'manager' else 'Sedang ditinjau Manager' }}</div></div>
-  <div class="card"><div class="label">Berhasil</div><div class="metric ok" id="nOk">–</div><div class="hint">Kontrak baru terbentuk</div></div>
-  <div class="card"><div class="label">Gagal / dibatalkan</div><div class="metric bad" id="nFail">–</div><div class="hint">Tidak menghasilkan kontrak</div></div>
+<div class="stats">
+  <div class="stat"><div class="label">{{ 'Negosiasi aktif' if role == 'manager' else 'Tugas aktif' }}</div><div class="value info" id="nAct">–</div><div class="hint">Ditugaskan dan berlangsung</div></div>
+  <div class="stat"><div class="label">Menunggu persetujuan</div><div class="value warn" id="nWait">–</div><div class="hint">{{ 'Perlu keputusan Anda' if role == 'manager' else 'Sedang ditinjau Manager' }}</div></div>
+  <div class="stat"><div class="label">Berhasil</div><div class="value ok" id="nOk">–</div><div class="hint">Kontrak baru terbentuk</div></div>
+  <div class="stat"><div class="label">Gagal / dibatalkan</div><div class="value bad" id="nFail">–</div><div class="hint">Tidak menghasilkan kontrak</div></div>
 </div>
 
 <div class="panel">
   <div class="panelhead"><h2>{{ 'Negosiasi kontrak lisensi' if role == 'manager' else 'Tugas negosiasi saya' }}</h2>
-    {% if role == 'manager' %}<button class="btn primary" id="btnAdd">+ Buat negosiasi</button>{% endif %}</div>
+    {% if role == 'manager' %}<button class="btn primary" id="btnAdd"><i data-lucide="plus"></i>Buat negosiasi</button>{% endif %}</div>
   <div class="toolbar">
-    <select id="fStatus"><option value="">Semua status</option><option value="ditugaskan">Ditugaskan</option>
+    <select id="fStatus" aria-label="Filter status"><option value="">Semua status</option><option value="ditugaskan">Ditugaskan</option>
       <option value="berlangsung">Berlangsung</option><option value="menunggu persetujuan">Menunggu persetujuan</option>
       <option value="berhasil">Berhasil</option><option value="gagal">Gagal</option><option value="dibatalkan">Dibatalkan</option></select>
-    <select id="fType"><option value="">Semua jenis</option><option value="perpanjangan">Perpanjangan</option><option value="pembelian baru">Pembelian baru</option></select>
-    {% if role == 'manager' %}<select id="fStaff"><option value="">Semua pegawai</option></select>{% endif %}
+    <select id="fType" aria-label="Filter jenis"><option value="">Semua jenis</option><option value="perpanjangan">Perpanjangan</option><option value="pembelian baru">Pembelian baru</option></select>
+    {% if role == 'manager' %}<select id="fStaff" aria-label="Filter pegawai"><option value="">Semua pegawai</option></select>{% endif %}
   </div>
-  <div class="tablewrap"><table>
-    <thead><tr><th>ID</th><th>Jenis</th><th>Kontrak / pemasok</th><th>Pegawai</th><th>Tenggat</th><th>Usulan hasil</th><th>Status</th><th>Aksi</th></tr></thead>
-    <tbody id="tbody"><tr><td colspan="8" class="empty">Memuat…</td></tr></tbody>
-  </table></div>
-  <div class="notice">Alur: <b>ditugaskan</b> → pegawai <b>Mulai</b> → <b>berlangsung</b> → pegawai <b>Kirim hasil</b>
-    → <b>menunggu persetujuan</b> → Manager <b>Setujui</b> (kontrak baru dibuat, kontrak lama tidak diubah, tagihan pembelian
-    lisensi disiapkan jika ada biaya) atau <b>Tolak</b> (kembali berlangsung). Hasil <b>gagal</b> menutup negosiasi.</div>
+  <div class="board" id="board"><div class="emptystate big">Memuat…</div></div>
 </div>
 
 {% if role == 'manager' %}

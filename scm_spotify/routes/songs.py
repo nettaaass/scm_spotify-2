@@ -25,7 +25,7 @@ def validate(db, data, existing=None):
     clean = {
         "title": req_str(src, "title", "Judul lagu", 150),
         "artist": req_str(src, "artist", "Nama artis", 150),
-        "supplier_id": req_str(src, "supplier_id", "Pemasok", 20),
+        "supplier_id": req_str(src, "supplier_id", "Label", 20),
         "album": req_str(src, "album", "Album", 150, required=False),
         "genre": req_str(src, "genre", "Genre", 50, required=False),
         "duration_sec": opt_int(src, "duration_sec", "Durasi (detik)", 1, 7200),
@@ -37,7 +37,7 @@ def validate(db, data, existing=None):
         if not (len(clean["isrc"]) == 12 and clean["isrc"].isalnum()):
             raise ValueError("ISRC harus 12 karakter huruf/angka, contoh IDNR02400001")
     if not db.execute("SELECT 1 FROM suppliers WHERE id=?", (clean["supplier_id"],)).fetchone():
-        raise ValueError(f"Pemasok {clean['supplier_id']} tidak ditemukan")
+        raise ValueError(f"Label {clean['supplier_id']} tidak ditemukan")
     ex_id = existing["id"] if existing else ""
     dup = db.execute("SELECT id FROM songs WHERE lower(title)=lower(?) AND lower(artist)=lower(?) AND id<>?",
                      (clean["title"], clean["artist"], ex_id)).fetchone()
@@ -50,7 +50,7 @@ def validate(db, data, existing=None):
     if existing and existing["supplier_id"] != clean["supplier_id"]:
         if db.execute("SELECT 1 FROM royalties WHERE song_id=?", (existing["id"],)).fetchone() or \
            db.execute("SELECT 1 FROM licenses WHERE song_id=?", (existing["id"],)).fetchone():
-            raise ValueError("Pemasok lagu tidak dapat diganti karena lagu sudah memiliki kontrak khusus/royalti")
+            raise ValueError("Label lagu tidak dapat diganti karena lagu sudah memiliki kontrak khusus/royalti")
     return clean
 
 

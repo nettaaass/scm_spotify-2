@@ -101,7 +101,7 @@ def update_license(lid):
         return err(str(e), 422)
     used = db.execute("SELECT 1 FROM royalties WHERE license_id=?", (lid,)).fetchone()
     if used and (data["supplier_id"] != existing["supplier_id"] or data["song_id"] != existing["song_id"]):
-        return err("Pemasok/lagu kontrak tidak dapat diganti karena kontrak sudah dipakai untuk royalti", 409)
+        return err("Label/lagu kontrak tidak dapat diganti karena kontrak sudah dipakai untuk royalti", 409)
     db.execute(f"UPDATE licenses SET {', '.join(k + '=?' for k in data)}, updated_at=datetime('now','localtime') "
                f"WHERE id=?", [*data.values(), lid])
     db.commit()

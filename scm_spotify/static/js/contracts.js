@@ -6,10 +6,10 @@ const ACTIVE_NEG = ["ditugaskan", "berlangsung", "menunggu persetujuan"];
 
 function fields(values) {
   const sup = values.supplier_id || supOpts[0]?.value;
-  const songOpts = [{value: "", label: "Semua lagu milik pemasok (blanket)"},
+  const songOpts = [{value: "", label: "Semua lagu milik label (blanket)"},
     ...songs.filter(s => s.supplier_id === sup).map(s => ({value: s.id, label: `${s.id} — ${s.title}`}))];
   return [
-    {name: "supplier_id", label: "Pemasok", type: "select", required: true, options: supOpts, full: true},
+    {name: "supplier_id", label: "Label", type: "select", required: true, options: supOpts, full: true},
     {name: "song_id", label: "Cakupan lagu", type: "select", options: songOpts, full: true,
       help: "Kontrak khusus lagu diprioritaskan daripada kontrak blanket"},
     {name: "start_date", label: "Tanggal mulai", type: "date", required: true},
@@ -23,7 +23,7 @@ function fields(values) {
 
 function openLicenseForm(title, values, onSubmit) {
   openForm({title, fields: fields(values), values, onSubmit});
-  // perbarui pilihan lagu saat pemasok diganti
+  // perbarui pilihan lagu saat label diganti
   const supSel = $('#modalBody [name="supplier_id"]');
   supSel.onchange = () => {
     const songSel = $('#modalBody [name="song_id"]');
@@ -35,10 +35,10 @@ function openLicenseForm(title, values, onSubmit) {
 function negCell(l) {
   const parts = [];
   if (l.negotiation_status)
-    parts.push(`<a href="/negotiations?id=${encodeURIComponent(l.negotiation_id)}">${pill(l.negotiation_status)}</a><span class="sub">${esc(l.negotiation_id)}</span>`);
+    parts.push(`<span class="sub">Negosiasi <a class="mono" href="/negotiations?id=${encodeURIComponent(l.negotiation_id)}">${esc(l.negotiation_id)}</a> · ${esc(l.negotiation_status)}</span>`);
   if (l.source_negotiation_id)
-    parts.push(`<span class="sub">Hasil ${esc(l.source_negotiation_id)}</span>`);
-  return parts.join("") || `<span class="sub">—</span>`;
+    parts.push(`<span class="sub">Hasil <span class="mono">${esc(l.source_negotiation_id)}</span></span>`);
+  return parts.join("");
 }
 
 function needsNegotiation(l) {
@@ -64,24 +64,27 @@ async function load() {
   const todo = all.filter(needsNegotiation);
   const notif = $("#notif");
   notif.hidden = !todo.length;
-  notif.innerHTML = todo.length ? "⚠ <b>Perlu negosiasi:</b> " + todo.map(l =>
-    `${esc(l.id)} (${esc(l.supplier_name)}) ${l.status === "hampir habis"
-      ? `berakhir ${fmtDate(l.end_date)} — ${l.sisa_hari} hari lagi` : `kedaluwarsa sejak ${fmtDate(l.end_date)}`}`).join("; ") : "";
+  notif.innerHTML = todo.length ? `${icon("triangle-alert")}<span><b>Perlu negosiasi:</b> ` + todo.map(l =>
+    `<span class="mono">${esc(l.id)}</span> (${esc(l.supplier_name)}) ${l.status === "hampir habis"
+      ? `berakhir ${fmtDate(l.end_date)}, ${l.sisa_hari} hari lagi` : `kedaluwarsa sejak ${fmtDate(l.end_date)}`}`).join("; ") + "</span>" : "";
 
   const mgr = window.SCM.isManager;
+  const filtered = $("#q").value || $("#fSupplier").value || $("#fStatus").value;
   $("#tbody").innerHTML = cache.length ? cache.map(l => `
-    <tr><td><b>${esc(l.id)}</b><span class="sub">${esc(l.notes || "")}</span></td>
-    <td>${esc(l.supplier_name)}<span class="sub">${esc(l.supplier_id)}</span></td>
-    <td>${l.song_id ? esc(l.song_id + " — " + (l.song_title || "")) : "Semua lagu"}</td>
-    <td>${fmtDate(l.start_date)} – ${fmtDate(l.end_date)}<span class="sub">${l.sisa_hari >= 0 ? l.sisa_hari + " hari lagi" : "berakhir " + (-l.sisa_hari) + " hari lalu"}</span></td>
-    <td>${esc(l.wilayah.join(", "))}</td>
-    <td class="num">${fmtRp(l.royalty_rate)}</td>
-    <td>${pill(l.status)}</td>
-    <td>${negCell(l)}</td>
-    <td><div class="actions">${mgr ? `${needsNegotiation(l) ? `<button class="btn sm primary" data-neg="${esc(l.id)}">Buat negosiasi</button>` : ""}
-      <button class="btn sm" data-edit="${esc(l.id)}">Edit</button>
-      <button class="btn sm danger" data-del="${esc(l.id)}">Hapus</button>` : "—"}</div></td></tr>`).join("")
-    : `<tr><td colspan="9" class="empty">Tidak ada kontrak yang cocok</td></tr>`;
+    <tr><td style="min-width:150px">${idTag(l.id)}<span class="sub">${esc(l.notes || "")}</span></td>
+    <td style="min-width:170px"><b>${esc(l.supplier_name)}</b><span class="sub">${l.song_id
+      ? `<span class="mono">${esc(l.song_id)}</span> · ${esc(l.song_title || "")}` : "Semua lagu (blanket)"}</span></td>
+    <td class="nowrap">${fmtDate(l.start_date)}<span class="sub">s/d ${fmtDate(l.end_date)}</span></td>
+    <td>${remainCell(l)}</td>
+    <td>${esc(l.wilayah.join(", "))}<span class="sub">${fmtRp(l.royalty_rate)} / putar</span></td>
+    <td class="nowrap">${pill(l.status)}${negCell(l)}</td>
+    <td><div class="actions" style="max-width:150px">${mgr ? `${needsNegotiation(l) ? `<button class="btn sm primary" data-neg="${esc(l.id)}">Buat negosiasi</button>` : ""}
+      <button class="btn sm icon" data-edit="${esc(l.id)}" title="Edit ${esc(l.id)}" aria-label="Edit ${esc(l.id)}">${icon("pencil")}</button>
+      <button class="btn sm danger icon" data-del="${esc(l.id)}" title="Hapus ${esc(l.id)}" aria-label="Hapus ${esc(l.id)}">${icon("trash-2")}</button>` : `<span class="hint">Hanya Manager</span>`}</div></td></tr>`).join("")
+    : filtered ? emptyRow(7, "Tidak ada kontrak yang cocok dengan filter.", "search-x", `<button class="btn" data-reset>Hapus filter</button>`)
+    : emptyRow(7, "Belum ada kontrak lisensi.", "file-signature", mgr ? `<button class="btn primary" data-add>${icon("plus")}Tambah kontrak</button>` : "");
+  $$("[data-reset]").forEach(b => b.onclick = () => { $("#q").value = ""; $("#fSupplier").value = ""; $("#fStatus").value = ""; load(); });
+  $$("[data-add]").forEach(b => b.onclick = () => $("#btnAdd").click());
 
   $$("[data-edit]").forEach(b => b.onclick = () => {
     const l = cache.find(x => x.id === b.dataset.edit);
@@ -103,7 +106,7 @@ window.onNegotiationChanged = () => load();
     supOpts = await supplierOptions();
     songs = (await api("GET", "/api/songs")).data;
   } catch (e) {}
-  $("#fSupplier").innerHTML = `<option value="">Semua pemasok</option>` + supOpts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
+  $("#fSupplier").innerHTML = `<option value="">Semua label</option>` + supOpts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
   const add = $("#btnAdd");
   if (add) add.onclick = () => {
     const t = new Date(), y = new Date(t); y.setFullYear(t.getFullYear() + 1);

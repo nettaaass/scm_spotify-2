@@ -1,16 +1,22 @@
 {% extends "base.html" %}
 {% block content %}
+<div class="stats">
+  <div class="stat"><div class="label">Total label</div><div class="value" id="sTotal">–</div><div class="hint">Label dan distributor terdaftar</div></div>
+  <div class="stat"><div class="label">Aktif</div><div class="value ok" id="sActive">–</div><div class="hint">Lagunya bisa diputar</div></div>
+  <div class="stat"><div class="label">Nonaktif</div><div class="value" id="sInactive">–</div><div class="hint">Lagu otomatis tidak tersedia</div></div>
+  <div class="stat"><div class="label">Lagu dari label</div><div class="value" id="sSongs">–</div><div class="hint" id="sContracts">–</div></div>
+</div>
+
 <div class="panel">
-  <div class="panelhead"><h2>Data pemasok konten</h2>{% if role == 'manager' %}<button class="btn primary" id="btnAdd">+ Tambah pemasok</button>{% endif %}</div>
+  <div class="panelhead"><h2>Data label musik</h2>{% if role == 'manager' %}<button class="btn primary" id="btnAdd"><i data-lucide="plus"></i>Tambah label</button>{% endif %}</div>
   <div class="toolbar">
-    <div class="grow"><input id="q" placeholder="Cari ID, nama, atau alamat pemasok…"></div>
-    <select id="fStatus"><option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option></select>
+    <div class="grow search"><i data-lucide="search"></i><input id="q" placeholder="Cari ID, nama, atau alamat label" aria-label="Cari label"></div>
+    <select id="fStatus" aria-label="Filter status"><option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option></select>
   </div>
   <div class="tablewrap"><table>
     <thead><tr><th>ID</th><th>Nama label / distributor</th><th>Alamat</th><th>Rekening</th><th class="num">Lagu</th><th class="num">Kontrak</th><th>Status</th><th>Aksi</th></tr></thead>
     <tbody id="tbody"><tr><td colspan="8" class="empty">Memuat…</td></tr></tbody>
   </table></div>
-  <div class="notice">Pemasok yang masih memiliki lagu/kontrak tidak dapat dihapus — ubah statusnya menjadi <b>nonaktif</b>. Lagu dari pemasok nonaktif otomatis tidak tersedia untuk diputar.</div>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='js/suppliers.js') }}"></script>{% endblock %}

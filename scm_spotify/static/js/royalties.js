@@ -26,20 +26,24 @@ async function load() {
   $("#tbody").innerHTML = cache.length ? cache.map(r => {
     let act = `<button class="btn sm" data-detail="${esc(r.id)}">Detail</button>`;
     if (PDF_STATUSES.includes(r.payment_status))
-      act = `<button class="btn sm" data-pdf="${esc(r.id)}" title="${PDF_TITLE}">Unduh PDF</button>` + act;
+      act = `<button class="btn sm icon" data-pdf="${esc(r.id)}" title="${PDF_TITLE}" aria-label="Unduh PDF ${esc(r.id)}">${icon("download")}</button>` + act;
     if (window.SCM.isManager && CAN_SUBMIT.includes(r.payment_status))
       act = `<button class="btn sm primary" data-submit="${esc(r.id)}">${r.payment_status === "belum diajukan" ? "Ajukan" : "Kirim ulang"}</button>` + act;
     if (window.SCM.mock && window.SCM.isManager && ["diajukan", "diproses"].includes(r.payment_status))
       act = `<button class="btn sm" data-pay="${esc(r.id)}">Simulasi bayar</button>` + act;
-    return `<tr><td><b>${esc(r.id)}</b></td><td>${esc(r.period)}</td>
-      <td>${esc(r.supplier_name)}<span class="sub">${esc(r.supplier_id)} · ${esc(r.license_id)}</span></td>
-      <td>${esc(r.song_title)}<span class="sub">${esc(r.song_id)} · ${esc(r.song_artist)}</span></td>
-      <td>${esc(r.country)}</td><td class="num">${fmtNum(r.play_count)}</td><td class="num">${fmtRp(r.rate)}</td>
-      <td class="num"><b>${fmtRp(r.amount)}</b></td>
-      <td>${pill(r.payment_status)}<span class="sub">${esc(r.payment_ref || r.finance_ref || "")}</span>
-        ${r.last_error && r.payment_status === "gagal kirim" ? `<span class="sub" style="color:var(--red)">${esc(r.last_error)}</span>` : ""}</td>
-      <td><div class="actions">${act}</div></td></tr>`;
-  }).join("") : `<tr><td colspan="10" class="empty">Belum ada data royalti. Terima rekap pemutaran dari CRM terlebih dahulu.</td></tr>`;
+    return `<tr><td class="nowrap">${idTag(r.id)}<span class="sub"><span class="mono">${esc(r.period)}</span> · ${esc(r.country)}</span></td>
+      <td style="min-width:200px"><div class="cell">${cover(r.song_id, r.song_title, "sm")}<div><b>${esc(r.song_title)}</b><span class="sub">${esc(r.song_artist)} · <span class="mono">${esc(r.song_id)}</span></span></div></div></td>
+      <td style="min-width:150px">${esc(r.supplier_name)}<span class="sub mono">${esc(r.supplier_id)} · ${esc(r.license_id)}</span></td>
+      <td class="num nowrap"><b>${fmtRp(r.amount)}</b><span class="sub">${fmtNum(r.play_count)} putar × ${fmtRp(r.rate)}</span></td>
+      <td class="nowrap">${pill(r.payment_status)}<span class="sub mono">${esc(r.payment_ref || r.finance_ref || "")}</span>
+        ${r.last_error && r.payment_status === "gagal kirim" ? `<span class="sub" style="color:var(--red);white-space:normal;max-width:220px">${esc(r.last_error)}</span>` : ""}</td>
+      <td><div class="actions nowrap">${act}</div></td></tr>`;
+  }).join("") : ($("#fPeriod").value || $("#fSupplier").value || $("#fStatus").value)
+    ? emptyRow(6, "Tidak ada royalti yang cocok dengan filter.", "search-x", `<button class="btn" data-reset>Hapus filter</button>`)
+    : emptyRow(6, "Belum ada data royalti. Terima rekap pemutaran dari CRM terlebih dahulu.", "receipt",
+      `<button class="btn primary" data-recap>${icon("inbox")}${window.SCM.mock ? "Terima rekap CRM (mock)" : "Input rekap pemutaran"}</button>`);
+  $$("[data-reset]").forEach(b => b.onclick = () => { ["#fPeriod", "#fSupplier", "#fStatus"].forEach(s => $(s).value = ""); load(); });
+  $$("[data-recap]").forEach(b => b.onclick = recapForm);
 
   $$("[data-submit]").forEach(b => b.onclick = async () => {
     try { await run(b, () => api("POST", `/api/royalties/${b.dataset.submit}/submit`)); } catch (e) {}
@@ -52,9 +56,9 @@ async function load() {
 
 function detail(r) {
   openForm({title: "Rincian royalti " + r.id, submitText: "Tutup", onSubmit: async () => {},
-    message: `<div class="tablewrap"><table>
+    message: `<div class="tablewrap"><table class="kv">
       <tr><td>Periode pemutaran</td><td><b>${esc(r.period)}</b></td></tr>
-      <tr><td>Pemasok</td><td>${esc(r.supplier_id)} — ${esc(r.supplier_name)}</td></tr>
+      <tr><td>Label</td><td>${esc(r.supplier_id)} — ${esc(r.supplier_name)}</td></tr>
       <tr><td>Lagu</td><td>${esc(r.song_id)} — ${esc(r.song_title)} (${esc(r.song_artist)})</td></tr>
       <tr><td>Negara</td><td>${esc(r.country)}</td></tr>
       <tr><td>Kontrak lisensi</td><td>${esc(r.license_id)}</td></tr>
@@ -118,7 +122,7 @@ if ($("#btnSubmitAll")) $("#btnSubmitAll").onclick = async e => {
 (async () => {
   try {
     const opts = await supplierOptions();
-    $("#fSupplier").innerHTML = `<option value="">Semua pemasok</option>` + opts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
+    $("#fSupplier").innerHTML = `<option value="">Semua label</option>` + opts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
     songs = (await api("GET", "/api/songs")).data;
   } catch (e) {}
   load();

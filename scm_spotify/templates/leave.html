@@ -1,16 +1,18 @@
 {% extends "base.html" %}
 {% block content %}
+<div class="stats">
+  <div class="stat"><div class="label">Total pengajuan</div><div class="value" id="vTotal">–</div><div class="hint" id="vDays">–</div></div>
+  <div class="stat"><div class="label">Menunggu keputusan HRM</div><div class="value warn" id="vWait">–</div><div class="hint">Belum diputuskan</div></div>
+  <div class="stat"><div class="label">Disetujui</div><div class="value ok" id="vOk">–</div><div class="hint">Tidak bisa ditugaskan negosiasi saat cuti</div></div>
+  <div class="stat"><div class="label">Ditolak</div><div class="value bad" id="vNo">–</div><div class="hint">Keputusan HRM</div></div>
+</div>
+
 <div class="panel">
-  <div class="panelhead"><h2>Riwayat cuti saya</h2><button class="btn primary" id="btnAdd">+ Ajukan cuti</button></div>
+  <div class="panelhead"><h2>Riwayat cuti saya</h2><button class="btn primary" id="btnAdd"><i data-lucide="plus"></i>Ajukan cuti</button></div>
   <div class="tablewrap"><table>
-    <thead><tr><th>ID cuti</th><th>Jenis</th><th>Mulai</th><th>Selesai</th><th class="num">Hari</th><th>Alasan</th><th>Status</th></tr></thead>
-    <tbody id="tbody"><tr><td colspan="7" class="empty">Memuat…</td></tr></tbody>
+    <thead><tr><th>ID cuti</th><th>Jenis</th><th>Tanggal</th><th class="num">Hari</th><th>Alasan</th><th>Status dari HRM</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="6" class="empty">Memuat…</td></tr></tbody>
   </table></div>
-  <div class="notice">Pengajuan dan riwayat cuti disimpan di sistem <b>HRM</b>, bukan di SCM. SCM mengirim
-    <span class="mono">POST HRM_BASE_URL + HRM_LEAVE_PATH</span> dan membaca riwayat dengan
-    <span class="mono">GET …?id_pegawai={{ user.hrm_employee_id or '-' }}</span>. Pegawai yang sedang cuti tidak dapat ditugaskan negosiasi.
-    {% if mock_mode and role == 'manager' %}<br>Mode mock: simulasi keputusan HRM dengan
-    <span class="mono">POST /mock/hrm/cuti/{id}/putuskan?status=disetujui</span>.{% endif %}</div>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='js/leave.js') }}"></script>{% endblock %}

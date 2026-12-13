@@ -1,18 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
+<div class="stats">
+  <div class="stat"><div class="label">Total lagu</div><div class="value" id="kTotal">–</div><div class="hint" id="kSup">–</div></div>
+  <div class="stat"><div class="label" id="kAvailLabel">Tersedia</div><div class="value ok" id="kAvail">–</div><div class="hint">Label aktif dan kontrak berlaku</div></div>
+  <div class="stat"><div class="label" id="kNoLabel">Tidak tersedia</div><div class="value bad" id="kNo">–</div><div class="hint">Tidak dapat diputar di negara ini</div></div>
+</div>
+
 <div class="panel">
-  <div class="panelhead"><h2>Katalog lagu</h2>{% if role == 'manager' %}<button class="btn primary" id="btnAdd">+ Tambah lagu</button>{% endif %}</div>
+  <div class="panelhead"><h2>Katalog lagu</h2>{% if role == 'manager' %}<button class="btn primary" id="btnAdd"><i data-lucide="plus"></i>Tambah lagu</button>{% endif %}</div>
   <div class="toolbar">
-    <div class="grow"><input id="q" placeholder="Cari judul, artis, album, atau ID lagu…"></div>
-    <select id="fSupplier"><option value="">Semua pemasok</option></select>
-    <select id="fCountry"></select>
-    <select id="fAvail"><option value="">Semua ketersediaan</option><option value="ya">Tersedia</option><option value="tidak">Tidak tersedia</option></select>
+    <div class="grow search"><i data-lucide="search"></i><input id="q" placeholder="Cari judul, artis, album, atau ID lagu" aria-label="Cari lagu"></div>
+    <select id="fSupplier" aria-label="Filter label"><option value="">Semua label</option></select>
+    <select id="fCountry" aria-label="Negara"></select>
+    <select id="fAvail" aria-label="Filter ketersediaan"><option value="">Semua ketersediaan</option><option value="ya">Tersedia</option><option value="tidak">Tidak tersedia</option></select>
   </div>
   <div class="tablewrap"><table>
-    <thead><tr><th>ID lagu</th><th>Judul</th><th>Artis</th><th>Pemasok</th><th>Info lagu</th><th id="thAvail">Ketersediaan</th><th>Aksi</th></tr></thead>
-    <tbody id="tbody"><tr><td colspan="7" class="empty">Memuat…</td></tr></tbody>
+    <thead><tr><th>Lagu</th><th>Label</th><th>Album · genre · tahun</th><th class="num">Durasi</th><th id="thAvail">Ketersediaan</th><th>Aksi</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="6" class="empty">Memuat…</td></tr></tbody>
   </table></div>
-  <div class="notice">Lagu <b>tersedia</b> jika pemasoknya aktif dan ada kontrak lisensi yang masih berlaku untuk negara yang dipilih. Klik <b>Cek</b> untuk melihat alasan detail.</div>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='js/catalog.js') }}"></script>{% endblock %}

@@ -7,7 +7,7 @@ const slipUrl = periode => `/api/payroll/${encodeURIComponent(periode)}/pdf`;
   let res;
   try { res = await api("GET", "/api/payroll"); }
   catch (e) {
-    $("#tbody").innerHTML = `<tr><td colspan="7" class="empty">${esc(e.message)}</td></tr>`;
+    $("#tbody").innerHTML = emptyRow(7, e.message, "cloud-off", `<button class="btn" onclick="location.reload()">${icon("refresh-cw")}Coba lagi</button>`);
     return;
   }
   const rows = res.data;
@@ -20,13 +20,13 @@ const slipUrl = periode => `/api/payroll/${encodeURIComponent(periode)}/pdf`;
     $("#pCut").textContent = fmtRp(last.potongan);
   }
   $("#tbody").innerHTML = rows.length ? rows.map(p => `
-    <tr><td><b>${esc(p.periode)}</b></td><td class="num">${fmtRp(p.gaji_pokok)}</td><td class="num">${fmtRp(p.tunjangan)}</td>
+    <tr><td><span class="id">${esc(p.periode)}</span></td><td class="num">${fmtRp(p.gaji_pokok)}</td><td class="num">${fmtRp(p.tunjangan)}</td>
     <td class="num">${fmtRp(p.potongan)}</td><td class="num"><b>${fmtRp(p.total)}</b></td><td>${pill(p.status_bayar)}</td>
     <td><div class="actions">
-      <button type="button" class="btn sm" data-slip="${esc(p.periode)}">Unduh slip (PDF)</button>
-      <a class="btn sm" href="${slipUrl(p.periode)}?lihat=1" target="_blank" rel="noopener">Lihat</a>
+      <button type="button" class="btn sm" data-slip="${esc(p.periode)}">${icon("download")}Unduh slip (PDF)</button>
+      <a class="btn sm" href="${slipUrl(p.periode)}?lihat=1" target="_blank" rel="noopener">${icon("eye")}Lihat</a>
     </div></td></tr>`).join("")
-    : `<tr><td colspan="7" class="empty">Belum ada data gaji dari Keuangan</td></tr>`;
+    : emptyRow(7, "Belum ada data gaji dari Keuangan.", "wallet");
   $$("[data-slip]").forEach(b => b.onclick = () =>
     downloadPdf(slipUrl(b.dataset.slip), `slip-gaji-${res.id_pegawai || "saya"}-${b.dataset.slip}.pdf`, b));
 })();

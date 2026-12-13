@@ -23,20 +23,24 @@ async function load() {
   $("#tbody").innerHTML = cache.length ? cache.map(b => {
     let act = `<button class="btn sm" data-detail="${esc(b.id)}">Detail</button>`;
     if (PDF_STATUSES.includes(b.payment_status))
-      act = `<button class="btn sm" data-pdf="${esc(b.id)}" title="${PDF_TITLE}">Unduh PDF</button>` + act;
+      act = `<button class="btn sm icon" data-pdf="${esc(b.id)}" title="${PDF_TITLE}" aria-label="Unduh PDF ${esc(b.id)}">${icon("download")}</button>` + act;
     if (mgr && CAN_SUBMIT.includes(b.payment_status))
       act = `<button class="btn sm primary" data-submit="${esc(b.id)}">${b.payment_status === "belum diajukan" ? "Ajukan" : "Kirim ulang"}</button>` + act;
     if (mgr && window.SCM.mock && ["diajukan", "diproses"].includes(b.payment_status))
       act = `<button class="btn sm" data-pay="${esc(b.id)}">Simulasi bayar</button>` + act;
-    return `<tr><td><b>${esc(b.id)}</b><span class="sub">${fmtDate(b.created_at)}</span></td>
-      <td><a href="/negotiations?id=${encodeURIComponent(b.negotiation_id)}">${esc(b.negotiation_id)}</a><span class="sub">${esc(b.negotiation_type)}${b.old_license_id ? " " + esc(b.old_license_id) : ""}</span></td>
-      <td>${esc(b.supplier_name)}<span class="sub">${esc(b.supplier_id)}</span></td>
-      <td><b>${esc(b.license_id)}</b><span class="sub">${fmtDate(b.license_start_date)} – ${fmtDate(b.license_end_date)}</span></td>
+    return `<tr><td>${idTag(b.id)}<span class="sub">${fmtDate(b.created_at)}</span></td>
+      <td><a class="mono" href="/negotiations?id=${encodeURIComponent(b.negotiation_id)}">${esc(b.negotiation_id)}</a><span class="sub">${esc(b.negotiation_type)}${b.old_license_id ? ` · <span class="mono">${esc(b.old_license_id)}</span>` : ""}</span></td>
+      <td>${esc(b.supplier_name)}<span class="sub mono">${esc(b.supplier_id)}</span></td>
+      <td>${idTag(b.license_id)}<span class="sub">${fmtDate(b.license_start_date)} – ${fmtDate(b.license_end_date)}</span></td>
       <td class="num"><b>${fmtRp(b.amount)}</b></td>
-      <td>${pill(b.payment_status)}<span class="sub">${esc(b.payment_ref || b.finance_ref || "")}</span>
+      <td>${pill(b.payment_status)}<span class="sub mono">${esc(b.payment_ref || b.finance_ref || "")}</span>
         ${b.last_error && b.payment_status === "gagal kirim" ? `<span class="sub" style="color:var(--red)">${esc(b.last_error)}</span>` : ""}</td>
-      <td><div class="actions">${act}</div></td></tr>`;
-  }).join("") : `<tr><td colspan="7" class="empty">Belum ada tagihan pembelian lisensi. Tagihan muncul setelah negosiasi berbiaya disetujui.</td></tr>`;
+      <td><div class="actions nowrap">${act}</div></td></tr>`;
+  }).join("") : $("#fStatus").value
+    ? emptyRow(7, "Tidak ada tagihan dengan status ini.", "search-x", `<button class="btn" data-reset>Hapus filter</button>`)
+    : emptyRow(7, "Belum ada tagihan pembelian lisensi. Tagihan muncul setelah negosiasi berbiaya disetujui.", "shopping-bag",
+      `<a class="btn" href="/negotiations">Buka negosiasi</a>`);
+  $$("[data-reset]").forEach(x => x.onclick = () => { $("#fStatus").value = ""; load(); });
 
   $$("[data-submit]").forEach(b => b.onclick = async () => {
     try { await run(b, () => api("POST", `/api/license-purchases/${b.dataset.submit}/submit`)); } catch (e) {}
@@ -51,7 +55,7 @@ function detail(b) {
   openForm({title: "Rincian pembelian lisensi " + b.id, submitText: "Tutup", onSubmit: async () => {},
     message: `<div class="tablewrap"><table class="kv">
       <tr><td>Negosiasi</td><td><b>${esc(b.negotiation_id)}</b> (${esc(b.negotiation_type)}${b.old_license_id ? ", kontrak lama " + esc(b.old_license_id) : ""})</td></tr>
-      <tr><td>Pemasok</td><td>${esc(b.supplier_id)} — ${esc(b.supplier_name)}</td></tr>
+      <tr><td>Label</td><td>${esc(b.supplier_id)} — ${esc(b.supplier_name)}</td></tr>
       <tr><td>Kontrak baru</td><td>${esc(b.license_id)} · ${fmtDate(b.license_start_date)} – ${fmtDate(b.license_end_date)}
         · ${esc(b.license_territories)} · ${fmtRp(b.license_rate)}/putar</td></tr>
       <tr><td>Nominal</td><td><b>${fmtRp(b.amount)}</b></td></tr>

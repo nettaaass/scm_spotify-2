@@ -8,8 +8,8 @@ Aturan:
     hampir habis  : sisa hari <= LICENSE_EXPIRING_DAYS
     aktif         : selain itu
 - Lagu TERSEDIA di negara X pada tanggal T jika:
-    1) pemasok lagu berstatus aktif, dan
-    2) ada kontrak milik pemasok tsb (khusus lagu itu atau blanket) yang
+    1) label lagu berstatus aktif, dan
+    2) ada kontrak milik label tsb (khusus lagu itu atau blanket) yang
        berlaku pada tanggal T dan wilayahnya mencakup X (atau "WW").
 - Kontrak khusus lagu diprioritaskan daripada kontrak blanket.
 - Setiap kali status dihitung ulang, kontrak 'hampir habis' / 'kedaluwarsa' yang belum
@@ -192,7 +192,7 @@ def check_availability(db, song_id, country, on=None):
         "tersedia": False, "alasan": "", "kontrak": None,
     }
     if song["supplier_status"] != "aktif":
-        result["alasan"] = "Pemasok berstatus nonaktif"
+        result["alasan"] = "Label berstatus nonaktif"
         return result
     lic = find_license(db, song, country, on)
     if lic:
@@ -210,7 +210,7 @@ def check_availability(db, song_id, country, on=None):
         (song["supplier_id"], song["id"]),
     ).fetchall()
     if not any_lic:
-        result["alasan"] = "Belum ada kontrak lisensi untuk lagu/pemasok ini"
+        result["alasan"] = "Belum ada kontrak lisensi untuk lagu/label ini"
     elif not any(territory_covers(l["territories"], country) for l in any_lic):
         result["alasan"] = f"Wilayah kontrak tidak mencakup negara {country}"
     else:
@@ -225,9 +225,9 @@ def validate_license_payload(db, data, existing=None):
 
     supplier_id = str(merged.get("supplier_id") or "").strip()
     if not supplier_id:
-        raise ValueError("Pemasok wajib dipilih")
+        raise ValueError("Label wajib dipilih")
     if not db.execute("SELECT 1 FROM suppliers WHERE id=?", (supplier_id,)).fetchone():
-        raise ValueError(f"Pemasok {supplier_id} tidak ditemukan")
+        raise ValueError(f"Label {supplier_id} tidak ditemukan")
 
     song_id = merged.get("song_id")
     song_id = str(song_id).strip() if song_id not in (None, "") else None
@@ -236,7 +236,7 @@ def validate_license_payload(db, data, existing=None):
         if not s:
             raise ValueError(f"Lagu {song_id} tidak ditemukan")
         if s["supplier_id"] != supplier_id:
-            raise ValueError("Lagu yang dipilih bukan milik pemasok kontrak ini")
+            raise ValueError("Lagu yang dipilih bukan milik label kontrak ini")
 
     start = parse_date(merged.get("start_date"), "Tanggal mulai")
     end = parse_date(merged.get("end_date"), "Tanggal berakhir")
@@ -254,7 +254,7 @@ def validate_license_payload(db, data, existing=None):
     if rate > 100000:
         raise ValueError("Tarif royalti per pemutaran tidak wajar (maksimal Rp100.000)")
 
-    # Cegah duplikat: pemasok + cakupan lagu sama, tanggal beririsan, wilayah beririsan
+    # Cegah duplikat: label + cakupan lagu sama, tanggal beririsan, wilayah beririsan
     q = """SELECT id, territories FROM licenses
            WHERE supplier_id=? AND ((song_id IS NULL AND ? IS NULL) OR song_id=?)
              AND date(start_date) <= date(?) AND date(end_date) >= date(?)"""
@@ -267,7 +267,7 @@ def validate_license_payload(db, data, existing=None):
         old_terr = set(r["territories"].split(","))
         if "WW" in old_terr or "WW" in new_terr or old_terr & new_terr:
             raise LookupError(
-                f"Kontrak duplikat: {r['id']} sudah mencakup pemasok, wilayah, dan periode yang sama")
+                f"Kontrak duplikat: {r['id']} sudah mencakup label, wilayah, dan periode yang sama")
 
     return {
         "supplier_id": supplier_id, "song_id": song_id,

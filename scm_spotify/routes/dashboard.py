@@ -18,7 +18,7 @@ bp = Blueprint("dashboard", __name__)
 
 PAGES = {
     "dashboard": ("dashboard.html", "Dashboard"),
-    "suppliers": ("suppliers.html", "Data Pemasok"),
+    "suppliers": ("suppliers.html", "Label Musik"),
     "catalog": ("catalog.html", "Katalog Lagu"),
     "contracts": ("contracts.html", "Kontrak Lisensi"),
     "negotiations": ("negotiations.html", "Negosiasi Kontrak"),

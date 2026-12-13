@@ -1,24 +1,28 @@
 {% extends "base.html" %}
 {% block content %}
+<div class="stats">
+  <div class="stat"><div class="label">Request ditampilkan</div><div class="value" id="lTotal">–</div><div class="hint" id="lDir">–</div></div>
+  <div class="stat"><div class="label">Error</div><div class="value bad" id="lErr">–</div><div class="hint" id="lErrHint">Status 4xx, 5xx, atau tidak terhubung</div></div>
+  <div class="stat"><div class="label">Rata-rata durasi</div><div class="value" id="lAvg">–</div><div class="hint" id="lMax">–</div></div>
+</div>
+
 <div class="panel">
   <div class="panelhead"><h2>Log komunikasi API</h2>
     <div class="actions">
-      <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="auto" style="width:auto" checked> Auto-refresh</label>
-      <button class="btn" id="btnRefresh">Refresh</button>
-      <button class="btn danger" id="btnClear">Bersihkan log</button>
+      <label class="check"><input type="checkbox" id="auto" checked> Auto-refresh</label>
+      <button class="btn" id="btnRefresh"><i data-lucide="refresh-cw"></i>Refresh</button>
+      <button class="btn danger" id="btnClear"><i data-lucide="trash-2"></i>Bersihkan log</button>
     </div>
   </div>
   <div class="toolbar">
-    <select id="fDir"><option value="">Semua arah</option><option value="MASUK">Masuk ke SCM</option><option value="KELUAR">Keluar dari SCM</option></select>
-    <select id="fSys"><option value="">Semua sistem</option><option>CRM</option><option>Keuangan</option><option>HRM</option><option>Dashboard</option><option>Klien API</option></select>
-    <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500"><input type="checkbox" id="fErr" style="width:auto"> Hanya error</label>
+    <select id="fDir" aria-label="Filter arah"><option value="">Semua arah</option><option value="MASUK">Masuk ke SCM</option><option value="KELUAR">Keluar dari SCM</option></select>
+    <select id="fSys" aria-label="Filter sistem"><option value="">Semua sistem</option><option>CRM</option><option>Keuangan</option><option>HRM</option><option>Dashboard</option><option>Klien API</option></select>
+    <label class="check"><input type="checkbox" id="fErr"> Hanya error</label>
   </div>
-  <div class="tablewrap"><table>
-    <thead><tr><th>Waktu</th><th>Arah</th><th>Pengirim</th><th>Penerima</th><th>Metode</th><th>Endpoint</th><th>Status</th><th>Keterangan proses</th><th class="num">Durasi</th></tr></thead>
-    <tbody id="tbody"><tr><td colspan="9" class="empty">Memuat…</td></tr></tbody>
+  <div class="tablewrap"><table class="dense">
+    <thead><tr><th>Waktu</th><th>Arah</th><th>Dari / ke</th><th>Metode</th><th>Endpoint</th><th>Status</th><th>Keterangan proses</th><th class="num">Durasi</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="8" class="empty">Memuat…</td></tr></tbody>
   </table></div>
-  <div class="notice">Semua request ke endpoint <span class="mono">/v1/*</span> (masuk) dan panggilan SCM ke CRM/HRM/Keuangan (keluar) dicatat otomatis.
-    Sistem lain disarankan mengirim header <span class="mono">X-Client-System: CRM</span> / <span class="mono">Keuangan</span> / <span class="mono">HRM</span>.</div>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='js/logs.js') }}"></script>{% endblock %}

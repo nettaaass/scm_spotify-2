@@ -18,6 +18,41 @@ const fmtDate = s => {
 };
 const fmtTime = s => s ? s.replace("T", " ").slice(0, 19) : "—";
 
+/* ---------- Ikon Lucide & komponen tampilan ---------- */
+// Elemen <i data-lucide="nama"> yang muncul (termasuk dari render JS) otomatis diganti SVG Lucide.
+const icon = (name, cls = "") => `<i data-lucide="${name}"${cls ? ` class="${cls}"` : ""}></i>`;
+function renderIcons() {
+  if (window.lucide && document.querySelector("i[data-lucide]")) window.lucide.createIcons({attrs: {"stroke-width": 1.9}});
+}
+new MutationObserver(renderIcons).observe(document.documentElement, {childList: true, subtree: true});
+renderIcons();
+
+const idTag = id => `<span class="id">${esc(id)}</span>`;
+// Baris tabel kosong: ikon abu + satu kalimat + (opsional) tombol aksi
+const emptyRow = (cols, text, ic = "inbox", action = "") =>
+  `<tr><td colspan="${cols}" class="empty">${emptyState(text, ic, action)}</td></tr>`;
+const emptyState = (text, ic = "inbox", action = "") =>
+  `<div class="emptystate">${icon(ic)}<p>${esc(text)}</p>${action}</div>`;
+// Warna sampul kotak dari hash id (stabil per lagu)
+function hue(str) {
+  let h = 2166136261;   // FNV-1a, lalu sudut emas agar id berurutan (TRK-0001, TRK-0002) berbeda jauh warnanya
+  for (const c of String(str)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return Math.round((h % 1000) * 137.508) % 360;
+}
+function cover(id, title, cls = "") {
+  const ini = String(title || id || "?").replace(/[^\p{L}\p{N} ]/gu, "").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
+  return `<span class="cover ${cls}" style="--h:${hue(id)}" aria-hidden="true">${esc(ini)}</span>`;
+}
+const progress = (pct, cls = "") => `<div class="bar ${cls}"><span style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>`;
+const STATUS_BAR = {"aktif": "", "hampir habis": "warn", "kedaluwarsa": "bad", "belum berlaku": "info"};
+// Sisa masa berlaku kontrak: bar + "x hari"
+function remainCell(l) {
+  const total = Math.max(1, (new Date(l.end_date + "T00:00:00") - new Date(l.start_date + "T00:00:00")) / 864e5);
+  const pct = l.status === "belum berlaku" ? 100 : l.sisa_hari / total * 100;
+  const text = l.sisa_hari >= 0 ? `${fmtNum(l.sisa_hari)} hari` : `lewat ${fmtNum(-l.sisa_hari)} hari`;
+  return `<div class="remain">${progress(pct, STATUS_BAR[l.status] ?? "muted")}<small>${text}</small></div>`;
+}
+
 /* ---------- API ---------- */
 async function api(method, url, body) {
   const opt = {method, headers: {"Accept": "application/json"}, credentials: "same-origin"};
@@ -48,13 +83,18 @@ async function run(btn, fn, okMsg) {
 /* ---------- Status pill ---------- */
 const PILL = {
   "aktif": "ok", "nonaktif": "neutral", "hampir habis": "warn", "kedaluwarsa": "bad", "belum berlaku": "info",
-  "belum diajukan": "neutral", "gagal kirim": "bad", "diajukan": "info", "diproses": "warn", "dibayar": "ok", "ditolak": "bad",
+  "belum diajukan": "neutral", "gagal kirim": "bad", "diajukan": "info", "diproses": "info", "dibayar": "ok", "ditolak": "bad",
+  "draft": "neutral", "menunggu": "warn", "diterima": "info",
   "tersedia": "ok", "tidak tersedia": "bad",
   "ditugaskan": "info", "berlangsung": "warn", "menunggu persetujuan": "warn", "berhasil": "ok", "gagal": "bad",
   "dibatalkan": "neutral", "cuti": "warn", "disetujui": "ok", "manager": "info", "pegawai": "neutral",
   "baru": "info", "dikerjakan": "warn", "selesai": "ok",   // status tugas di HRM
 };
-const pill = (status, label) => `<span class="pill ${PILL[status] || "neutral"}">${esc(label || status.charAt(0).toUpperCase() + status.slice(1))}</span>`;
+// Status = titik 7px + teks berwarna (nama "pill" dipertahankan karena dipakai di semua halaman)
+const pill = (status, label) => {
+  status = String(status ?? "");
+  return `<span class="pill ${PILL[status] || "neutral"}">${esc(label || status.charAt(0).toUpperCase() + status.slice(1))}</span>`;
+};
 
 /* ---------- Modal form ---------- */
 const modal = {bg: null, onSubmit: null};
@@ -67,7 +107,7 @@ function openForm({title, fields = [], values = {}, submitText = "Simpan", dange
   const ok = $("#modalOk");
   ok.textContent = submitText;
   ok.className = "btn " + (danger ? "danger" : "primary");
-  let html = message ? `<p style="margin:0 0 6px;font-size:13px">${message}</p>` : "";
+  let html = message ? `<div class="modalmsg">${message}</div>` : "";
   if (fields.length) {
     html += '<div class="formgrid">' + fields.map(f => {
       const v = values[f.name] ?? f.value ?? "";
@@ -117,6 +157,7 @@ document.addEventListener("DOMContentLoaded", () => {
     finally { btn.disabled = false; }
   });
 
+  initDrawer();
   loadConnections();
   setInterval(loadConnections, 30000);
   loadBadge();
@@ -126,7 +167,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (reset) reset.onclick = async e => {
     e.preventDefault();
     if (!await confirmDialog("Reset data demo?",
-      "Semua data SCM (pemasok, lagu, kontrak, negosiasi, royalti, pembelian lisensi, notifikasi, dan log API) " +
+      "Semua data SCM (label, lagu, kontrak, negosiasi, royalti, pembelian lisensi, notifikasi, dan log API) " +
       "dikembalikan ke data awal. Akun login tetap memakai password dari .env. Data di sistem CRM, HRM, dan " +
       "Keuangan tidak ikut berubah. Tindakan ini tidak bisa dibatalkan.", "Reset data")) return;
     reset.classList.add("loading");
@@ -141,6 +182,16 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 });
 
+/* ---------- Sidebar sebagai drawer di layar < 900px ---------- */
+function initDrawer() {
+  const btn = $("#menuToggle");
+  if (!btn) return;
+  const set = open => { document.body.classList.toggle("nav-open", open); btn.setAttribute("aria-expanded", String(open)); };
+  btn.onclick = () => set(!document.body.classList.contains("nav-open"));
+  $("#navScrim").onclick = () => set(false);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") set(false); });
+}
+
 /* ---------- Status koneksi CRM / HRM / Keuangan ---------- */
 async function loadConnections() {
   try {
@@ -151,8 +202,10 @@ async function loadConnections() {
       const cls = !st.online ? "off" : (st.mock ? "mock" : "on");
       const label = st.status === "belum dikonfigurasi" ? "belum dikonfigurasi"
         : st.online ? ("terhubung" + (st.mock ? " (mock)" : "")) : "tidak terhubung";
-      el.innerHTML = `<i class="dot ${cls}"></i>${sys}: ${label}`;
-      el.title = (st.url || "URL belum diatur di .env") + (st.aktivitas_terakhir ? "\nAktivitas terakhir: " + st.aktivitas_terakhir : "");
+      el.innerHTML = `<i class="dot ${cls}"></i>${esc(sys)}`;
+      el.title = `${sys}: ${label}\n` + (st.url || "URL belum diatur di .env") +
+        (st.aktivitas_terakhir ? "\nAktivitas terakhir: " + st.aktivitas_terakhir : "");
+      el.setAttribute("aria-label", `${sys}: ${label}`);
     });
     window.SCM.connections = data;
   } catch (e) { /* abaikan */ }
@@ -192,7 +245,7 @@ async function loadBell() {
          <a class="btn sm" href="/contracts?q=${encodeURIComponent(n.ref_id)}">Lihat kontrak</a></div>` : "";
     return `<li class="${n.is_read ? "" : "unread"}" data-bell-item="${n.id}" data-ref="${esc(n.ref_id || "")}">
       <span class="ntype">${esc(NOTIF_LABEL[n.type] || n.type)}</span>${esc(n.message)}<time>${fmtTime(n.created_at)}</time>${act}</li>`;
-  }).join("") : `<li class="empty">Tidak ada notifikasi</li>`;
+  }).join("") : `<li class="empty">${emptyState("Tidak ada notifikasi", "bell-off")}</li>`;
   $$("[data-bell-neg]").forEach(b => b.onclick = async e => {
     e.stopPropagation();
     api("POST", `/api/notifications/${b.dataset.bellId}/read`).catch(() => {});
@@ -253,7 +306,7 @@ async function openNegotiationForm(preset = {}) {
     })];
   const licOpts = lics.map(l => ({value: l.id,
     label: `${l.id} — ${l.supplier_name} · ${l.status} · berakhir ${fmtDate(l.end_date)}`}));
-  const songOptsFor = sup => [{value: "", label: "Semua lagu milik pemasok (blanket)"},
+  const songOptsFor = sup => [{value: "", label: "Semua lagu milik label (blanket)"},
     ...songList.filter(s => s.supplier_id === sup).map(s => ({value: s.id, label: `${s.id} — ${s.title}`}))];
   const due = new Date(); due.setDate(due.getDate() + 7);
   const lic = lics.find(l => l.id === preset.license_id);
@@ -263,13 +316,13 @@ async function openNegotiationForm(preset = {}) {
 
   openForm({title: "Buat negosiasi kontrak", submitText: "Tugaskan",
     message: byHrm ? `<span class="hint">Pegawai dipilih otomatis oleh <b>HRM</b>: karyawan divisi LIS yang aktif dengan tugas paling sedikit (manager dan pegawai cuti tidak dipilih). Negosiasi lalu ditugaskan ke akun SCM karyawan tersebut.</span>`
-      : empErr ? `<div class="notice warnbox" style="margin:0 0 8px">⚠ ${esc(empErr)}. Status cuti pegawai tidak dapat diperiksa.</div>`
+      : empErr ? `<div class="notice warnbox" style="margin:0 0 8px">${icon("triangle-alert")}<span>${esc(empErr)}. Status cuti pegawai tidak dapat diperiksa.</span></div>`
       : `<span class="hint">Pegawai berstatus <b>cuti</b> di HRM tidak dapat dipilih.</span>`,
     fields: [
       {name: "type", label: "Jenis negosiasi", type: "select", required: true, full: true,
         options: [{value: "perpanjangan", label: "Perpanjangan kontrak lama"}, {value: "pembelian baru", label: "Pembelian lisensi baru"}]},
       {name: "license_id", label: "Kontrak yang diperpanjang", type: "select", required: true, full: true, options: licOpts},
-      {name: "supplier_id", label: "Pemasok", type: "select", required: true, full: true, options: sups},
+      {name: "supplier_id", label: "Label", type: "select", required: true, full: true, options: sups},
       {name: "song_id", label: "Cakupan lagu", type: "select", full: true, options: songOptsFor(values.supplier_id)},
       ...(byHrm ? [] : [{name: "assigned_to", label: "Ditugaskan ke pegawai", type: "select", required: true, full: true, options: empOpts}]),
       {name: "due_date", label: "Tenggat", type: "date", required: true},
@@ -332,9 +385,9 @@ async function downloadPdf(url, filename, btn) {
 function pdfDetailRow(url, status) {
   if (!PDF_STATUSES.includes(status)) return "";
   const kind = status === "dibayar" ? "Bukti pembayaran" : "Voucher utang";
-  return `<tr><td>Dokumen Keuangan</td><td>${esc(kind)} ·
-    <button type="button" class="btn sm" id="pdfDetailBtn">Unduh PDF</button>
-    <a class="btn sm" href="${esc(url)}?lihat=1" target="_blank" rel="noopener">Buka di browser</a></td></tr>`;
+  return `<tr><td>Dokumen Keuangan</td><td><div style="margin-bottom:8px">${esc(kind)}</div><div class="actions">
+    <button type="button" class="btn sm" id="pdfDetailBtn">${icon("download")}Unduh PDF</button>
+    <a class="btn sm" href="${esc(url)}?lihat=1" target="_blank" rel="noopener">${icon("external-link")}Buka di browser</a></div></td></tr>`;
 }
 
 function bindPdfDetail(url, filename) {
@@ -342,11 +395,11 @@ function bindPdfDetail(url, filename) {
   if (b) b.onclick = () => downloadPdf(url, filename, b);
 }
 
-/* ---------- Opsi pemasok untuk select ---------- */
+/* ---------- Opsi label untuk select ---------- */
 async function supplierOptions(includeAll = false) {
   const {data} = await api("GET", "/api/suppliers");
   const opts = data.map(s => ({value: s.id, label: `${s.id} — ${s.name}${s.status !== "aktif" ? " (nonaktif)" : ""}`}));
-  return includeAll ? [{value: "", label: "Semua pemasok"}, ...opts] : opts;
+  return includeAll ? [{value: "", label: "Semua label"}, ...opts] : opts;
 }
 
 const COUNTRIES = [["ID", "Indonesia"], ["MY", "Malaysia"], ["SG", "Singapura"], ["TH", "Thailand"], ["PH", "Filipina"],
